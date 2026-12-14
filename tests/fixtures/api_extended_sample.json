@@ -1,0 +1,15 @@
+{"totalResults": 2, "docs": [
+ {"id": "pl.pl000432825", "relations": {"id": "pl.pl000432825", "majorFormat": "Journal article",
+  "wikiQ": {"Q452371": {"mainAuthor": 1}, "Q890749": {"subjectPerson": 1}, "Q96721958": {"sourceMagazine": 1}},
+  "persons": {
+   "mainAuthor": {"Q452371": {"wikiQ": "Q452371", "viaf": "", "name": "Andruchowycz, Jurij", "ids": [], "role": "mainAuthor", "bestLabel": "Andruhovič, Ûrìj Ìgorovič|(1960- )|84215934||Q452371"}},
+   "all": {
+    "Q452371": {"wikiQ": "Q452371", "viaf": "", "name": "Andruchowycz, Jurij", "ids": [], "role": "mainAuthor", "bestLabel": "Andruhovič, Ûrìj Ìgorovič|(1960- )|84215934||Q452371"},
+    "Q890749": {"wikiQ": "Q890749", "viaf": "33632834", "name": "Antonyč, Bohdan-Ihor", "ids": {"viaf": "33632834"}, "role": "subjectPerson", "bestLabel": "Antonyč, Bohdan-Ihor|(1909-1937)|33632834||Q890749"},
+    "e38d2eee": {"wikiQ": null, "viaf": "", "name": "Hnatiuk, Ola", "ids": [], "role": "coAuthor", "bestLabel": "Hnatiuk, Ola|||"}}},
+  "magazines": {"all": {"Q96721958": {"title": "Konteksty", "wikiQ": "Q96721958", "bestLabel": "Konteksty Społeczne|Konteksty Społeczne|Konteksty Społeczne|Konteksty Społeczne|Konteksty Społeczne", "ids": []}}}}},
+ {"id": "pl.pl000616661", "relations": {
+  "persons": {"all": {"5b5f6665": {"wikiQ": null, "viaf": "", "name": "Adamik, Wiesław", "ids": [], "bestLabel": "Adamik, Wiesław|||"},
+                      "Q890749": {"wikiQ": "Q890749", "viaf": "33632834", "name": "Antonyč, Bohdan-Ihor", "ids": {"viaf": "33632834"}, "bestLabel": "Antonyč, Bohdan-Ihor|(1909-1937)|33632834||Q890749"}}},
+  "magazines": {"all": {"a0acc4c7": {"title": "Suplement", "wikiQ": null, "bestLabel": "Suplement||", "ids": []}}}}}
+]}
