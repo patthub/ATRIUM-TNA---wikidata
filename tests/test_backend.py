@@ -38,6 +38,11 @@ with tempfile.TemporaryDirectory() as d:
     assert app.stats(con)['by_decision'] == {'create': 1, 'relink': 1}
     assert app.import_dir(con, d) == 3 and app.stats(con)['by_decision'] == {'create': 1, 'relink': 1}, 're-import keeps decisions'
 
+    (d / 'decisions.csv').write_text('qid,action,new_qid,title,lang,issn,source_url,note,reviewer,created_at\n'
+                                     'Q416934,keep,,,,,,TV source,b,2026-12-16T12:00:00\n'
+                                     'Q416934,relink,Q9143240,,,,,,b,2026-12-16T12:05:00\n')
+    assert app.import_decisions(con, d / 'decisions.csv') == 2 and app.import_decisions(con, d / 'decisions.csv') == 0
+    assert len(app.detail(con, 'Q416934')['decisions']) == 4
     fixes = app.export_link_fixes(con).splitlines()
     assert fixes[1].startswith('Q955544,create,,Panorama,5824') and fixes[2].startswith('Q416934,relink,Q9143240,Akcent,4102')
     ref = '\tS854\t"https://literarybibliography.eu/x"\tS813\t+2026-12-16T00:00:00Z/11'
