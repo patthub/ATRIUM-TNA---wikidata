@@ -5,3 +5,5 @@ __pycache__/
 .venv/
 docs/*.pdf
 CLAUDE.md
+config/llm.toml
+.env
