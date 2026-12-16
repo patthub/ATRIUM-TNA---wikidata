@@ -12,7 +12,7 @@ PERSON_COLS = ['elb_id', 'name', 'birth_year', 'death_year', 'status', 'qid', 'q
                'viaf', 'plwabn', 'nkc', 'isni', 'gnd', 'lc', 'bne', 'nukat', 'bn_status', 'bn_birth', 'bn_death',
                'bn_occupation', 'viaf_status', 'viaf_birth', 'viaf_death', 'record_ids']
 MAG_COLS = ['qid', 'elb_title', 'wd_label', 'classes', 'title_similarity', 'records', 'lang', 'verdict', 'VIAF', 'ISSN',
-            'Dialnet', 'n_viaf', 'n_issn', 'record_ids', 'external_class', 'records_known', 'title_checked']
+            'Dialnet', 'n_viaf', 'n_issn', 'record_ids', 'records_known', 'title_checked']
 CAND_COLS = ['qid', 'cand_qid', 'cand_label', 'cand_desc', 'lang_match', 'title_similarity']
 
 
