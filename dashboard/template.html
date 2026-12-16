@@ -152,10 +152,14 @@ tr.form-row > td { background: var(--surface-2); }
 <div class="chart" id="m-kind"></div>
 
 <h2>Wrong links</h2>
-<p>Sorted by number of ELB records where known, then by kind of linked item and label. Candidate: periodical with the
+<p>Sorted by number of ELB records where known (column In ELB), then by kind of linked item and label. Candidate: periodical with the
   same title, from Polish Wikipedia (<code>Kategoria:Czasopisma w języku polskim</code>, matched on the English or Polish label
   of the linked item) or from the Wikidata title search of notebook 06; to be confirmed by a reviewer.
-  An unambiguous candidate is filled in as the new QID in the review form. Review: decisions (relink, create, keep) are stored by <code>backend/app.py</code> when
+  An unambiguous candidate is filled in as the new QID in the review form.
+  In ELB (source): the magazine as ELB has it, with the number of ELB records and the origin of the value. Only
+  &ldquo;ELB records&rdquo; gives the title as catalogued in the source records; the ELB magazine list shows the label of the
+  linked item, and the earlier manual list gives a Wikidata name with an approximate record count.
+  &ldquo;Not retrieved&rdquo;: none of these sources has the magazine. Review: decisions (relink, create, keep) are stored by <code>backend/app.py</code> when
   the page is served by it, otherwise in this browser; download <code>decisions.csv</code> to keep or share them.</p>
 <div class="filters">
   <label>Linked item <select id="m-f-kind"><option value="">all</option></select></label>
@@ -408,9 +412,16 @@ C.forEach(c => { if (!best[c.qid]) best[c.qid] = c; nc[c.qid] = (nc[c.qid] || 0)
 kr.forEach(r => $('m-f-kind').insertAdjacentHTML('beforeend', `<option>${esc(r.label)}</option>`));
 const wd = q => 'https://www.wikidata.org/wiki/' + q;
 const PLW = 'Polish Wikipedia: ';
+const SRC = Object.fromEntries((DATA.magazines.elb_source || []).map(s => [s.qid, s]));
+const nrec = m => m.records || +((SRC[m.qid] || {}).records || '').replace(/\D.*$/, '') || 0;   // sort key
+const recLink = id => link('https://literarybibliography.eu/pl/results/biblio/record/' + id, id);
 const mcols = [
+  {h: 'In ELB (source)', html: 1, v: m => { const s = SRC[m.qid];
+    if (!s) return '<span class="meta">not retrieved</span>';
+    return esc(s.elb_titles.split('|').join(' · ') || '(no title)') + `<br><span class="meta">${esc(s.records)} records` +
+      s.record_ids.split('|').filter(Boolean).slice(0, 3).map(id => ' · ' + recLink(id)).join('') + `<br>${esc(s.source)}</span>`; }},
   ...(M.some(m => m.title_checked) ? [{h: 'Title in ELB', v: m => m.elb_title}] : []),   // else it equals the Wikidata label
-  {h: 'Linked item', html: 1, v: m => link(wd(m.qid), m.qid) + ' ' + esc(m.wd_label) + '<br><span class="meta">' + esc(m.classes) + '</span>'},
+  {h: 'Linked to (Wikidata)', html: 1, v: m => link(wd(m.qid), m.qid) + ' ' + esc(m.wd_label) + '<br><span class="meta">' + esc(m.classes) + '</span>'},
   {h: 'Is a', v: m => m.kind},
   ...(HASREC ? [{h: 'Records', n: 1, v: m => m.records_known ? fmt(m.records) : '–'}] : []),
   ...(HASCAND ? [{h: 'Candidate', html: 1, v: m => C.filter(c => c.qid === m.qid).map(c => link(wd(c.cand_qid), c.cand_qid) + ' ' +
@@ -428,10 +439,10 @@ const decCol = {h: 'Decision', html: 1, v: m => { const d = DEC[m.qid];
   return `<span class="decision">${txt}</span><br><button data-review="${esc(m.qid)}">Review</button>`; }};
 function renderMagazines() {
   const k = $('m-f-kind').value, q = $('m-f-name').value.trim().toLowerCase(), dsel = $('m-f-dec').value;
-  const rows = bad.filter(m => (!k || m.kind === k) && (!q || (m.elb_title + ' ' + m.wd_label).toLowerCase().includes(q)) &&
+  const rows = bad.filter(m => (!k || m.kind === k) && (!q || (m.elb_title + ' ' + m.wd_label + ' ' + ((SRC[m.qid] || {}).elb_titles || '')).toLowerCase().includes(q)) &&
       (!$('m-f-cand').value || String(+!!nc[m.qid]) === $('m-f-cand').value) &&
       (!dsel || (dsel === 'none' ? !(DEC[m.qid] || {}).action : (DEC[m.qid] || {}).action === dsel)))
-    .sort((a, b) => b.records - a.records || KINDS.indexOf(a.kind) - KINDS.indexOf(b.kind) || (a.wd_label || a.qid).localeCompare(b.wd_label || b.qid));
+    .sort((a, b) => nrec(b) - nrec(a) || KINDS.indexOf(a.kind) - KINDS.indexOf(b.kind) || (a.wd_label || a.qid).localeCompare(b.wd_label || b.qid));
   const cols = REVIEW ? [...mcols, decCol] : mcols;
   $('m-f-count').textContent = `${fmt(rows.length)} of ${fmt(bad.length)}`;
   $('m-table').innerHTML = '<tr>' + cols.map(c => `<th class="${c.n ? 'n' : ''}">${esc(c.h)}</th>`).join('') + '</tr>' +
