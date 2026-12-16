@@ -42,7 +42,9 @@ def build(root):
             mag[c] = mag[c] != 'False'   # absent column (older runs): True
         cand = table(m / 'magazine_fix_candidates.csv', CAND_COLS)
         cand['lang_match'] = cand.lang_match == 'True'
+        src = m / 'elb_source.csv'
         data['magazines'] = {'magazines': records(mag), 'candidates': records(cand),
+                             'elb_source': records(table(src, ['qid', 'elb_titles', 'records', 'record_ids', 'source'])) if src.exists() else [],
                              'history': records(pd.read_csv(m / 'history.csv')),
                              **(json.loads((m / 'meta.json').read_text(encoding='utf-8')) if (m / 'meta.json').exists() else {})}
     assert data['persons'] or data['magazines'], f'no notebook output in {root}/persons or {root}/magazines'
