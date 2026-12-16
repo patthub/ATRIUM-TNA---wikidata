@@ -1,0 +1,282 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ELB persons in Wikidata</title>
+<style>
+:root {
+  color-scheme: light;
+  --surface: #ffffff; --surface-2: #f6f6f6; --border: #e2e2e2;
+  --text: #191919; --text-2: #666666;
+  --s1: #257de0; --s2: #f47230; --s3: #00b894;
+  --grid: #ececec;
+  font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --surface: #191919; --surface-2: #222222; --border: #333333;
+    --text: #efefef; --text-2: #9c9c9c;
+    --s1: #338ced; --s2: #e76624; --s3: #00a888;
+    --grid: #2c2c2c;
+  }
+}
+body { margin: 0; background: var(--surface); color: var(--text); }
+main { max-width: 1100px; margin: 0 auto; padding: 24px 20px 60px; }
+h1 { font-size: 22px; margin: 0 0 4px; }
+h2 { font-size: 17px; margin: 36px 0 6px; padding-top: 12px; border-top: 1px solid var(--border); }
+p, .meta { color: var(--text-2); margin: 4px 0 12px; max-width: 80ch; }
+code { font-size: 12.5px; }
+a { color: var(--s1); }
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 10px; margin: 16px 0; }
+.tile { background: var(--surface-2); border-radius: 6px; padding: 12px 14px; }
+.tile .v { font-size: 24px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.tile .l { color: var(--text-2); font-size: 12.5px; }
+.chart { position: relative; }
+.chart svg { display: block; width: 100%; height: auto; overflow: visible; }
+.chart text { fill: var(--text-2); font-size: 11.5px; }
+.chart text.lbl { fill: var(--text); }
+.chart .grid { stroke: var(--grid); }
+.legend { display: flex; gap: 16px; flex-wrap: wrap; font-size: 12.5px; color: var(--text-2); margin: 4px 0 6px; }
+.legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 5px; vertical-align: -1px; }
+#tip { position: fixed; pointer-events: none; background: var(--text); color: var(--surface); padding: 5px 8px;
+       border-radius: 4px; font-size: 12px; display: none; z-index: 10; white-space: pre; }
+details { margin: 6px 0 0; }
+summary { cursor: pointer; color: var(--text-2); font-size: 12.5px; }
+table { border-collapse: collapse; width: 100%; font-size: 12.5px; margin-top: 6px; }
+th, td { text-align: left; padding: 4px 8px; border-bottom: 1px solid var(--border); vertical-align: top; }
+th { color: var(--text-2); font-weight: 500; }
+td.n, th.n { text-align: right; font-variant-numeric: tabular-nums; }
+.filters { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin: 8px 0; }
+select, input { font: inherit; padding: 4px 6px; background: var(--surface); color: var(--text);
+                border: 1px solid var(--border); border-radius: 4px; }
+.scroll { max-height: 520px; overflow: auto; border: 1px solid var(--border); border-radius: 4px; }
+.scroll table { margin: 0; }
+.scroll th { position: sticky; top: 0; background: var(--surface); }
+</style>
+</head>
+<body>
+<main>
+<h1>ELB persons in Wikidata</h1>
+<div class="meta" id="meta"></div>
+
+<div class="tiles" id="tiles"></div>
+
+<h2>Status</h2>
+<p>Classification of each person after identifier lookup and name search. Definitions in <a href="#definitions">Definitions</a>.</p>
+<div class="chart" id="c-status"></div>
+
+<h2>Identifier coverage</h2>
+<p>Share of persons with each identifier in the source data and after enrichment from the National Library of Poland (BN)
+  and VIAF. QID after enrichment includes QIDs found by identifier and accepted name matches; it excludes items not yet created.</p>
+<div class="chart" id="c-ids"></div>
+
+<h2>Persons by birth decade</h2>
+<p id="decade-note"></p>
+<div class="chart" id="c-decades"></div>
+
+<h2>External sources</h2>
+<p>BN: name match against the BN authority file. VIAF: cluster retrieved for the VIAF id from the source or from BN.</p>
+<div class="chart" id="c-sources"></div>
+
+<h2>Run history</h2>
+<p>One row per pipeline run (<code>history.csv</code>).</p>
+<div class="chart" id="c-history"></div>
+<div id="t-history"></div>
+
+<h2>Persons</h2>
+<div class="filters">
+  <label>Status <select id="f-status"><option value="">all</option></select></label>
+  <label>Name <input id="f-name" type="search" placeholder="substring"></label>
+  <span class="meta" id="f-count"></span>
+</div>
+<div class="scroll"><table id="t-persons"></table></div>
+
+<h2 id="definitions">Definitions</h2>
+<table>
+  <tr><th>Status</th><th>Condition</th><th>Output</th></tr>
+  <tr><td>linked, confirmed</td><td>Source QID equals the QID found by identifier.</td><td>Missing identifiers: <code>qs_add_ids.txt</code></td></tr>
+  <tr><td>linked, unconfirmed</td><td>Source QID; no identifier points to any item.</td><td>Missing identifiers: <code>qs_add_ids.txt</code></td></tr>
+  <tr><td>linked, conflict</td><td>Source QID differs from the QID found by identifier.</td><td><code>link_conflicts.csv</code></td></tr>
+  <tr><td>found by identifier</td><td>No source QID; identifiers point to exactly one item.</td><td><code>elb_writeback.csv</code>, <code>qs_add_ids.txt</code></td></tr>
+  <tr><td>several items by identifier</td><td>Identifiers point to more than one item.</td><td><code>link_conflicts.csv</code></td></tr>
+  <tr><td>matched by review</td><td>Name candidate accepted in <code>name_candidates_reviewed.csv</code>.</td><td><code>elb_writeback.csv</code>, <code>qs_add_ids.txt</code></td></tr>
+  <tr><td>name candidate</td><td>Human item with an identical label or alias, or matching years; life dates not contradictory.</td><td><code>name_candidates.csv</code></td></tr>
+  <tr><td>to create</td><td>No item found; VIAF or BN identifier available.</td><td><code>qs_create.txt</code>, <code>to_create.csv</code></td></tr>
+  <tr><td>insufficient data</td><td>No item found; no VIAF or BN identifier.</td><td>none</td></tr>
+</table>
+<p style="margin-top:12px">Sources: ELB search API (<code>literarybibliography.eu/pl/api</code>), BN authority API
+  (<code>data.bn.org.pl/api/institutions/authorities</code>), VIAF cluster records (<code>viaf.org/viaf/{id}</code>),
+  Wikidata Query Service and <code>wbsearchentities</code>. Generated by <code>notebooks/05_persons_to_wikidata.ipynb</code>
+  and <code>scripts/build_dashboard.py</code>.</p>
+</main>
+<div id="tip"></div>
+
+<script>
+const DATA = {"persons": [{"elb_id": "persons:Q890749", "name": "Antonyč, Bohdan-Ihor", "birth_year": "1909", "death_year": "1937", "status": "linked, confirmed", "qid": "Q890749", "qid_by_id": "Q890749", "qid_final": "Q890749", "viaf_id": "33632834", "nkc_id": "", "viaf": "33632834", "plwabn": "9810550104805606", "nkc": "jo20000080597", "isni": "0000000118273902", "gnd": "119045362", "lc": "n91023832", "bne": "", "nukat": "n97084197", "bn_status": "not found", "bn_birth": "", "bn_death": "", "bn_occupation": "", "viaf_status": "ok", "viaf_birth": "1909", "viaf_death": "1937", "record_ids": "pl.pl000616278|pl.pl000616279|pl.pl000616299|pl.pl000616316|pl.pl000616336|pl.pl000616356|pl.pl000616357|pl.pl000616358|pl.pl000616376|pl.pl000618376"}, {"elb_id": "persons:7ae0dbe7", "name": "Chojak, Bruno", "birth_year": "", "death_year": "", "status": "to create", "qid": "", "qid_by_id": "", "qid_final": "", "viaf_id": "", "nkc_id": "", "viaf": "28153833242164332547", "plwabn": "9810688039005606", "nkc": "", "isni": "", "gnd": "1272004759", "lc": "", "bne": "", "nukat": "n2021086224", "bn_status": "matched", "bn_birth": "", "bn_death": "", "bn_occupation": "", "viaf_status": "ok", "viaf_birth": "", "viaf_death": "", "record_ids": "pl.pl000616278|pl.pl000616279|pl.pl000616299|pl.pl000616316|pl.pl000616336|pl.pl000616356|pl.pl000616357|pl.pl000616358|pl.pl000616376"}, {"elb_id": "persons:Q11725240", "name": "Pluta, Jerzy", "birth_year": "1942", "death_year": "", "status": "linked, confirmed", "qid": "Q11725240", "qid_by_id": "Q11725240", "qid_final": "Q11725240", "viaf_id": "71423033", "nkc_id": "", "viaf": "71423033", "plwabn": "9810612438505606", "nkc": "mzk2004226520", "isni": "0000000071412812", "gnd": "121650219", "lc": "n2003034195", "bne": "", "nukat": "n94206288", "bn_status": "matched", "bn_birth": "1942", "bn_death": "", "bn_occupation": "Krytycy literaccy Pisarze polscy Edytorzy i edytorki; Literatura polska", "viaf_status": "ok", "viaf_birth": "1942", "viaf_death": "", "record_ids": "pl.pl000616280|pl.pl000616296|pl.pl000616297|pl.pl000616298|pl.pl000616317|pl.pl000616616|pl.pl000616620|pl.pl000616624|pl.pl000616637|pl.pl000616638|pl.pl000616639|pl.pl000616656|pl.pl000616657|pl.pl000616659|pl.pl000616660|pl.pl000616676|pl.pl000616696|pl.pl000616716|pl.pl000616736|pl.pl000616776|pl.pl000616796"}, {"elb_id": "persons:Q11779859", "name": "Machnicki, Mieczysław", "birth_year": "1943", "death_year": "2021", "status": "linked, confirmed", "qid": "Q11779859", "qid_by_id": "Q11779859", "qid_final": "Q11779859", "viaf_id": "248375320", "nkc_id": "", "viaf": "248375320", "plwabn": "9810595246905606", "nkc": "js2015873926", "isni": "0000000385702863", "gnd": "1190923610", "lc": "n80144149", "bne": "", "nukat": "n93125632", "bn_status": "matched", "bn_birth": "1943", "bn_death": "2021", "bn_occupation": "Pisarze polscy Poeci polscy", "viaf_status": "ok", "viaf_birth": "1943", "viaf_death": "2021", "record_ids": "pl.pl000616280"}, {"elb_id": "persons:Q11754617", "name": "Buczkowski, Leopold", "birth_year": "1905", "death_year": "1989", "status": "linked, confirmed", "qid": "Q11754617", "qid_by_id": "Q11754617", "qid_final": "Q11754617", "viaf_id": "61578462", "nkc_id": "", "viaf": "61578462", "plwabn": "9810602792905606", "nkc": "ola2002157886", "isni": "0000000081404840", "gnd": "118857592", "lc": "n85165677", "bne": "", "nukat": "n94250666", "bn_status": "matched", "bn_birth": "1905", "bn_death": "1989", "bn_occupation": "Pisarze polscy Graficy polscy Malarze polscy; Literatura polska Sztuka polska", "viaf_status": "ok", "viaf_birth": "1905", "viaf_death": "1989", "record_ids": "pl.pl000616317|pl.pl000624742"}, {"elb_id": "persons:Q4527136", "name": "Szuber, Janusz", "birth_year": "1947", "death_year": "2020", "status": "linked, confirmed", "qid": "Q4527136", "qid_by_id": "Q4527136", "qid_final": "Q4527136", "viaf_id": "37844224", "nkc_id": "", "viaf": "37844224", "plwabn": "9810536387305606", "nkc": "jn20040323006", "isni": "0000000078680780", "gnd": "124166318", "lc": "no99046349", "bne": "", "nukat": "n98044271", "bn_status": "matched", "bn_birth": "1947", "bn_death": "2020", "bn_occupation": "Krytycy literaccy Publicyści i publicystki Poeci polscy", "viaf_status": "ok", "viaf_birth": "1947", "viaf_death": "2020", "record_ids": "pl.pl000616396|pl.pl000616397|pl.pl000616398|pl.pl000616416"}, {"elb_id": "persons:bcfd9f8d", "name": "Raszewska, Magdalena", "birth_year": "", "death_year": "", "status": "name candidate", "qid": "", "qid_by_id": "", "qid_final": "", "viaf_id": "", "nkc_id": "", "viaf": "", "plwabn": "", "nkc": "", "isni": "", "gnd": "", "lc": "", "bne": "", "nukat": "", "bn_status": "ambiguous", "bn_birth": "", "bn_death": "", "bn_occupation": "", "viaf_status": "", "viaf_birth": "", "viaf_death": "", "record_ids": "pl.pl000616457|pl.pl000668456"}, {"elb_id": "persons:Q11718716", "name": "Plewako, Jan", "birth_year": "1937", "death_year": "", "status": "linked, confirmed", "qid": "Q11718716", "qid_by_id": "Q11718716", "qid_final": "Q11718716", "viaf_id": "7396151778233818130008", "nkc_id": "", "viaf": "7396151778233818130008", "plwabn": "9810600631305606", "nkc": "", "isni": "", "gnd": "", "lc": "", "bne": "", "nukat": "n97016793", "bn_status": "matched", "bn_birth": "1937", "bn_death": "", "bn_occupation": "", "viaf_status": "ok", "viaf_birth": "1937", "viaf_death": "", "record_ids": "pl.pl000616560"}, {"elb_id": "persons:32270baa", "name": "Łabiniec, Alexander Andrzej", "birth_year": "1930", "death_year": "2010", "status": "found by identifier", "qid": "", "qid_by_id": "Q124423933", "qid_final": "Q124423933", "viaf_id": "166383238", "nkc_id": "", "viaf": "166383238", "plwabn": "9810688132205606", "nkc": "xx0280416", "isni": "0000000113817579", "gnd": "1042664722", "lc": "nb2016019648", "bne": "", "nukat": "n97072195", "bn_status": "not found", "bn_birth": "", "bn_death": "", "bn_occupation": "", "viaf_status": "ok", "viaf_birth": "1930", "viaf_death": "2010", "record_ids": "pl.pl000616561"}, {"elb_id": "persons:f93005fd", "name": "Kominek, Andrzej", "birth_year": "", "death_year": "", "status": "found by identifier", "qid": "", "qid_by_id": "Q136083451", "qid_final": "Q136083451", "viaf_id": "", "nkc_id": "", "viaf": "166811569", "plwabn": "9810669214905606", "nkc": "", "isni": "0000000117267906", "gnd": "1348422890", "lc": "n2005007855", "bne": "", "nukat": "n2004071947", "bn_status": "matched", "bn_birth": "1962", "bn_death": "", "bn_occupation": "Językoznawcy; Językoznawstwo", "viaf_status": "ok", "viaf_birth": "1962", "viaf_death": "", "record_ids": "pl.pl000616576"}, {"elb_id": "persons:Q18832", "name": "Mrożek, Sławomir", "birth_year": "1930", "death_year": "2013", "status": "linked, confirmed", "qid": "Q18832", "qid_by_id": "Q18832", "qid_final": "Q18832", "viaf_id": "71395393", "nkc_id": "", "viaf": "71395393", "plwabn": "9810592041905606", "nkc": "jn19990005880", "isni": "0000000120963769", "gnd": "118737244", "lc": "n50012888", "bne": "981060865257708606", "nukat": "n93080550", "bn_status": "matched", "bn_birth": "1930", "bn_death": "2013", "bn_occupation": "Dramaturdzy polscy Pisarze polscy Rysownicy polscy; Dramaturgia Literatura polska Rysunek polski", "viaf_status": "ok", "viaf_birth": "1930", "viaf_death": "2013", "record_ids": "pl.pl000616576|pl.pl000625356|pl.pl000627117|pl.pl000627437|pl.pl000627482|pl.pl000669571"}, {"elb_id": "persons:25e05e77", "name": "Woschitz, Karl Matthaus", "birth_year": "", "death_year": "", "status": "insufficient data", "qid": "", "qid_by_id": "", "qid_final": "", "viaf_id": "", "nkc_id": "", "viaf": "", "plwabn": "", "nkc": "", "isni": "", "gnd": "", "lc": "", "bne": "", "nukat": "", "bn_status": "not found", "bn_birth": "", "bn_death": "", "bn_occupation": "", "viaf_status": "", "viaf_birth": "", "viaf_death": "", "record_ids": "pl.pl000616577"}, {"elb_id": "persons:Q87975", "name": "Lavant, Christine", "birth_year": "1915", "death_year": "1973", "status": "linked, confirmed", "qid": "Q87975", "qid_by_id": "Q87975", "qid_final": "Q87975", "viaf_id": "4945222", "nkc_id": "", "viaf": "4945222", "plwabn": "9810553278405606", "nkc": "mzk2010613721", "isni": "0000000108644618", "gnd": "118570285", "lc": "n80115896", "bne": "", "nukat": "n02091361", "bn_status": "matched", "bn_birth": "1915", "bn_death": "1973", "bn_occupation": "", "viaf_status": "ok", "viaf_birth": "1915", "viaf_death": "1973", "record_ids": "pl.pl000616577"}, {"elb_id": "persons:6e2a39e1", "name": "Wojnakowski, Ryszard", "birth_year": "", "death_year": "", "status": "found by identifier", "qid": "", "qid_by_id": "Q4122602", "qid_final": "Q4122602", "viaf_id": "", "nkc_id": "", "viaf": "34005347", "plwabn": "9810565368605606", "nkc": "", "isni": "0000000063994277", "gnd": "124711944", "lc": "no00073966", "bne": "", "nukat": "n94004547", "bn_status": "matched", "bn_birth": "1956", "bn_death": "", "bn_occupation": "Tłumacze i tłumaczki; Przekłady", "viaf_status": "ok", "viaf_birth": "1956", "viaf_death": "", "record_ids": "pl.pl000616577"}, {"elb_id": "persons:63f19523", "name": "Tokarski, Marcin", "birth_year": "", "death_year": "", "status": "to create", "qid": "", "qid_by_id": "", "qid_final": "", "viaf_id": "315220060", "nkc_id": "", "viaf": "315220060", "plwabn": "9810585832905606", "nkc": "", "isni": "", "gnd": "", "lc": "", "bne": "", "nukat": "n2021022872", "bn_status": "ambiguous", "bn_birth": "", "bn_death": "", "bn_occupation": "", "viaf_status": "ok", "viaf_birth": "", "viaf_death": "", "record_ids": "pl.pl000616596|pl.pl000616597|pl.pl000616598"}, {"elb_id": "persons:5034c0db", "name": "Piracka, Monika", "birth_year": "", "death_year": "", "status": "insufficient data", "qid": "", "qid_by_id": "", "qid_final": "", "viaf_id": "", "nkc_id": "", "viaf": "", "plwabn": "", "nkc": "", "isni": "", "gnd": "", "lc": "", "bne": "", "nukat": "", "bn_status": "not found", "bn_birth": "", "bn_death": "", "bn_occupation": "", "viaf_status": "", "viaf_birth": "", "viaf_death": "", "record_ids": "pl.pl000616617"}, {"elb_id": "persons:9939cabe", "name": "Gaweł, Michał", "birth_year": "", "death_year": "", "status": "to create", "qid": "", "qid_by_id": "", "qid_final": "", "viaf_id": "", "nkc_id": "", "viaf": "163500088", "plwabn": "9810566111805606", "nkc": "", "isni": "0000000112254014", "gnd": "", "lc": "", "bne": "", "nukat": "n2007102867", "bn_status": "matched", "bn_birth": "", "bn_death": "", "bn_occupation": "", "viaf_status": "ok", "viaf_birth": "", "viaf_death": "", "record_ids": "pl.pl000616619"}, {"elb_id": "persons:109f4971", "name": "Słomiński, Kazimierz", "birth_year": "", "death_year": "", "status": "to create", "qid": "", "qid_by_id": "", "qid_final": "", "viaf_id": "", "nkc_id": "", "viaf": "25013706", "plwabn": "9810694330605606", "nkc": "", "isni": "0000000112524563", "gnd": "", "lc": "no91030470", "bne": "", "nukat": "n97011886", "bn_status": "matched", "bn_birth": "1948", "bn_death": "", "bn_occupation": "Pisarze polscy; Filologia rosyjska Fraszki Literatura polska Aforyzmy", "viaf_status": "ok", "viaf_birth": "1948", "viaf_death": "", "record_ids": "pl.pl000616622"}, {"elb_id": "persons:Q9373547", "name": "Malicki, Wiesław", "birth_year": "1935", "death_year": "2011", "status": "linked, confirmed", "qid": "Q9373547", "qid_by_id": "Q9373547", "qid_final": "Q9373547", "viaf_id": "31279627", "nkc_id": "", "viaf": "31279627", "plwabn": "9810644279205606", "nkc": "jn20031217009", "isni": "0000000079063442", "gnd": "", "lc": "n97054712", "bne": "", "nukat": "n97010305", "bn_status": "matched", "bn_birth": "1935", "bn_death": "2011", "bn_occupation": "", "viaf_status": "ok", "viaf_birth": "1935", "viaf_death": "2011", "record_ids": "pl.pl000616622"}, {"elb_id": "persons:35453825", "name": "Ostojska, Monika K.", "birth_year": "", "death_year": "", "status": "insufficient data", "qid": "", "qid_by_id": "", "qid_final": "", "viaf_id": "", "nkc_id": "", "viaf": "", "plwabn": "", "nkc": "", "isni": "", "gnd": "", "lc": "", "bne": "", "nukat": "", "bn_status": "not found", "bn_birth": "", "bn_death": "", "bn_occupation": "", "viaf_status": "", "viaf_birth": "", "viaf_death": "", "record_ids": "pl.pl000616623"}, {"elb_id": "persons:b8ce5a2f", "name": "Kosmólska, Monika", "birth_year": "", "death_year": "", "status": "insufficient data", "qid": "", "qid_by_id": "", "qid_final": "", "viaf_id": "", "nkc_id": "", "viaf": "", "plwabn": "", "nkc": "", "isni": "", "gnd": "", "lc": "", "bne": "", "nukat": "", "bn_status": "not found", "bn_birth": "", "bn_death": "", "bn_occupation": "", "viaf_status": "", "viaf_birth": "", "viaf_death": "", "record_ids": "pl.pl000616623"}, {"elb_id": "persons:Q9363638", "name": "Karpowicz, Tymoteusz", "birth_year": "1921", "death_year": "2005", "status": "linked, confirmed", "qid": "Q9363638", "qid_by_id": "Q9363638", "qid_final": "Q9363638", "viaf_id": "84995361", "nkc_id": "", "viaf": "84995361", "plwabn": "9810631735205606", "nkc": "ola2003196273", "isni": "000000008160763X", "gnd": "128381906", "lc": "no91027194", "bne": "", "nukat": "n93125422", "bn_status": "matched", "bn_birth": "1921", "bn_death": "2005", "bn_occupation": "Pisarze polscy Poeci polscy Dramaturdzy polscy; Literatura polska", "viaf_status": "ok", "viaf_birth": "1921", "viaf_death": "2005", "record_ids": "pl.pl000616624|pl.pl000627025|pl.pl000669511"}, {"elb_id": "persons:5b5f6665", "name": "Adamik, Wiesław", "birth_year": "", "death_year": "", "status": "to create", "qid": "", "qid_by_id": "", "qid_final": "", "viaf_id": "", "nkc_id": "", "viaf": "309870752", "plwabn": "9810643737005606", "nkc": "", "isni": "", "gnd": "", "lc": "", "bne": "", "nukat": "", "bn_status": "matched", "bn_birth": "", "bn_death": "", "bn_occupation": "", "viaf_status": "ok", "viaf_birth": "", "viaf_death": "", "record_ids": "pl.pl000616661|pl.pl000617598"}, {"elb_id": "persons:7ebad3e1", "name": "Skoczek, Anna", "birth_year": "", "death_year": "", "status": "name candidate", "qid": "", "qid_by_id": "", "qid_final": "", "viaf_id": "", "nkc_id": "", "viaf": "", "plwabn": "", "nkc": "", "isni": "", "gnd": "", "lc": "", "bne": "", "nukat": "", "bn_status": "ambiguous", "bn_birth": "", "bn_death": "", "bn_occupation": "", "viaf_status": "", "viaf_birth": "", "viaf_death": "", "record_ids": "pl.pl000616756|pl.pl000617636|pl.pl000617656"}, {"elb_id": "persons:c9e21024", "name": "Kucharska, Marta", "birth_year": "", "death_year": "", "status": "name candidate", "qid": "", "qid_by_id": "", "qid_final": "", "viaf_id": "", "nkc_id": "", "viaf": "", "plwabn": "", "nkc": "", "isni": "", "gnd": "", "lc": "", "bne": "", "nukat": "", "bn_status": "ambiguous", "bn_birth": "", "bn_death": "", "bn_occupation": "", "viaf_status": "", "viaf_birth": "", "viaf_death": "", "record_ids": "pl.pl000616777"}, {"elb_id": "persons:Q11724592", "name": "Franczak, Jerzy", "birth_year": "1978", "death_year": "", "status": "linked, confirmed", "qid": "Q11724592", "qid_by_id": "Q11724592", "qid_final": "Q11724592", "viaf_id": "103112572", "nkc_id": "", "viaf": "103112572", "plwabn": "9810556373405606", "nkc": "mzk2009544844", "isni": "0000000078437262", "gnd": "114092270X", "lc": "no2004016937", "bne": "", "nukat": "n96021068", "bn_status": "matched", "bn_birth": "1978", "bn_death": "", "bn_occupation": "Literaturoznawcy Pisarze polscy Poeci polscy; Literaturoznawstwo", "viaf_status": "ok", "viaf_birth": "1978", "viaf_death": "", "record_ids": "pl.pl000616797|pl.pl000616916"}, {"elb_id": "persons:Q774029", "name": "Wat, Aleksander", "birth_year": "1900", "death_year": "1967", "status": "linked, confirmed", "qid": "Q774029", "qid_by_id": "Q774029", "qid_final": "Q774029", "viaf_id": "93235237", "nkc_id": "", "viaf": "93235237", "plwabn": "9810701963105606", "nkc": "jn20000701936", "isni": "0000000122830222", "gnd": "118860771", "lc": "n82078596", "bne": "981060825071408606", "nukat": "n94201322", "bn_status": "matched", "bn_birth": "1900", "bn_death": "1967", "bn_occupation": "Pisarze polscy Tłumacze i tłumaczki; Futuryzm Literatura polska Przekłady", "viaf_status": "ok", "viaf_birth": "1900", "viaf_death": "1967", "record_ids": "pl.pl000616797|pl.pl000624477"}, {"elb_id": "persons:48526741", "name": "Szmyd, Maciej", "birth_year": "", "death_year": "", "status": "to create", "qid": "", "qid_by_id": "", "qid_final": "", "viaf_id": "", "nkc_id": "", "viaf": "46156009954349581469", "plwabn": "9810557943905606", "nkc": "", "isni": "", "gnd": "", "lc": "", "bne": "", "nukat": "n2020211534", "bn_status": "matched", "bn_birth": "", "bn_death": "", "bn_occupation": "", "viaf_status": "ok", "viaf_birth": "", "viaf_death": "", "record_ids": "pl.pl000616798"}, {"elb_id": "persons:Q45970", "name": "Miłosz, Czesław", "birth_year": "1911", "death_year": "2004", "status": "linked, confirmed", "qid": "Q45970", "qid_by_id": "Q45970", "qid_final": "Q45970", "viaf_id": "110389400", "nkc_id": "", "viaf": "110389400", "plwabn": "9810623202805606", "nkc": "jn19990005739", "isni": "0000000121476233", "gnd": "118733974", "lc": "n50033350", "bne": "981060839145408606", "nukat": "n93126971", "bn_status": "matched", "bn_birth": "1911", "bn_death": "2004", "bn_occupation": "Literaturoznawcy Pisarze polscy Tłumacze i tłumaczki; Literatura polska Literaturoznawstwo Przekłady", "viaf_status": "ok", "viaf_birth": "1911", "viaf_death": "2004", "record_ids": "pl.pl000616798|pl.pl000618936|pl.pl000620143|pl.pl000623356|pl.pl000624036|pl.pl000624218|pl.pl000625487|pl.pl000627035|pl.pl000627052|pl.pl000669330|pl.pl000669690"}, {"elb_id": "persons:Q9176656", "name": "Faron, Bolesław", "birth_year": "1937", "death_year": "", "status": "linked, confirmed", "qid": "Q9176656", "qid_by_id": "Q9176656", "qid_final": "Q9176656", "viaf_id": "166370198", "nkc_id": "", "viaf": "166370198", "plwabn": "9810660815605606", "nkc": "mzk2009521938", "isni": "0000000114836958", "gnd": "124259014", "lc": "n82010650", "bne": "", "nukat": "n93125815", "bn_status": "matched", "bn_birth": "1937", "bn_death": "", "bn_occupation": "", "viaf_status": "ok", "viaf_birth": "1937", "viaf_death": "", "record_ids": "pl.pl000616816"}, {"elb_id": "persons:Q11729902", "name": "Baran, Józef", "birth_year": "1947", "death_year": "", "status": "linked, confirmed", "qid": "Q11729902", "qid_by_id": "Q11729902", "qid_final": "Q11729902", "viaf_id": "263062833", "nkc_id": "", "viaf": "263062833", "plwabn": "9810534008905606", "nkc": "ola2003196237", "isni": "0000000121309929", "gnd": "133945820", "lc": "n93070936", "bne": "981060781717008606", "nukat": "n93125554", "bn_status": "matched", "bn_birth": "1947", "bn_death": "", "bn_occupation": "Poeci polscy; Literatura polska", "viaf_status": "ok", "viaf_birth": "1947", "viaf_death": "", "record_ids": "pl.pl000616816|pl.pl000624037|pl.pl000624038|pl.pl000624039|pl.pl000624041|pl.pl000624042|pl.pl000624043|pl.pl000624044|pl.pl000626899|pl.pl000668850|pl.pl000668870|pl.pl000668872|pl.pl000668873|pl.pl000668874|pl.pl000668875|pl.pl000668876|pl.pl000668878|pl.pl000668880"}, {"elb_id": "persons:Q13081889", "name": "Duraković, Ferida", "birth_year": "1957", "death_year": "", "status": "linked, confirmed", "qid": "Q13081889", "qid_by_id": "Q13081889", "qid_final": "Q13081889", "viaf_id": "17442136", "nkc_id": "", "viaf": "17442136", "plwabn": "9810672522805606", "nkc": "js20020805320", "isni": "0000000108754542", "gnd": "1270770683", "lc": "n78040024", "bne": "", "nukat": "n96030746", "bn_status": "matched", "bn_birth": "1957", "bn_death": "", "bn_occupation": "", "viaf_status": "ok", "viaf_birth": "1957", "viaf_death": "", "record_ids": "pl.pl000616817|pl.pl000616836|pl.pl000616897|pl.pl000616917|pl.pl000616939|pl.pl000616958|pl.pl000616996|pl.pl000617076|pl.pl000617096|pl.pl000617097|pl.pl000617136|pl.pl000617156"}, {"elb_id": "persons:b8b17d64", "name": "Czyżewski, Krzysztof", "birth_year": "", "death_year": "", "status": "name candidate", "qid": "", "qid_by_id": "", "qid_final": "", "viaf_id": "", "nkc_id": "", "viaf": "", "plwabn": "", "nkc": "", "isni": "", "gnd": "", "lc": "", "bne": "", "nukat": "", "bn_status": "ambiguous", "bn_birth": "", "bn_death": "", "bn_occupation": "", "viaf_status": "", "viaf_birth": "", "viaf_death": "", "record_ids": "pl.pl000616817|pl.pl000616836|pl.pl000616897|pl.pl000616917|pl.pl000616939|pl.pl000616958|pl.pl000616996|pl.pl000617076|pl.pl000617096|pl.pl000617097|pl.pl000617136|pl.pl000617156|pl.pl000617216|pl.pl000617217|pl.pl000617236|pl.pl000617256|pl.pl000617258"}, {"elb_id": "persons:Q11718743", "name": "Poprawa, Jan", "birth_year": "1943", "death_year": "", "status": "linked, confirmed", "qid": "Q11718743", "qid_by_id": "Q11718743", "qid_final": "Q11718743", "viaf_id": "43821071", "nkc_id": "", "viaf": "43821071", "plwabn": "9810701354705606", "nkc": "", "isni": "0000000038445874", "gnd": "", "lc": "nb2006008726", "bne": "", "nukat": "n94200924", "bn_status": "matched", "bn_birth": "1943", "bn_death": "", "bn_occupation": "Historycy i historyczki Krytycy muzyczni Publicyści i publicystki; Publicystyka Krytyka muzyczna Historia", "viaf_status": "ok", "viaf_birth": "1943", "viaf_death": "", "record_ids": "pl.pl000616818"}, {"elb_id": "persons:Q11724712", "name": "Ignaciuk, Jerzy", "birth_year": "1951", "death_year": "2000", "status": "linked, confirmed", "qid": "Q11724712", "qid_by_id": "Q11724712", "qid_final": "Q11724712", "viaf_id": "68050831", "nkc_id": "", "viaf": "68050831", "plwabn": "9810663645405606", "nkc": "js2013747605", "isni": "0000000071511036", "gnd": "", "lc": "n88659354", "bne": "", "nukat": "n94006752", "bn_status": "matched", "bn_birth": "1951", "bn_death": "2000", "bn_occupation": "", "viaf_status": "ok", "viaf_birth": "1951", "viaf_death": "2000", "record_ids": "pl.pl000616818|pl.pl000616857|pl.pl000616858|pl.pl000616859|pl.pl000616860|pl.pl000616876|pl.pl000616877"}, {"elb_id": "persons:Q42552", "name": "Szymborska, Wisława", "birth_year": "1923", "death_year": "2012", "status": "linked, confirmed", "qid": "Q42552", "qid_by_id": "Q42552", "qid_final": "Q42552", "viaf_id": "88346011", "nkc_id": "", "viaf": "88346011", "plwabn": "9810542959005606", "nkc": "jn19990008399", "isni": "0000000120302418", "gnd": "119449048", "lc": "n81035696", "bne": "981060845769108606", "nukat": "n94201670", "bn_status": "matched", "bn_birth": "1923", "bn_death": "2012", "bn_occupation": "Krytycy literaccy Pisarze polscy Tłumacze i tłumaczki; Literatura polska Krytyka literacka Przekłady Poezja", "viaf_status": "ok", "viaf_birth": "1923", "viaf_death": "2012", "record_ids": "pl.pl000616856|pl.pl000620157|pl.pl000620158"}, {"elb_id": "persons:Q95215776", "name": "BET", "birth_year": "", "death_year": "", "status": "linked, unconfirmed", "qid": "Q95215776", "qid_by_id": "", "qid_final": "Q95215776", "viaf_id": "", "nkc_id": "", "viaf": "", "plwabn": "", "nkc": "", "isni": "", "gnd": "", "lc": "", "bne": "", "nukat": "", "bn_status": "not found", "bn_birth": "", "bn_death": "", "bn_occupation": "", "viaf_status": "", "viaf_birth": "", "viaf_death": "", "record_ids": "pl.pl000616878"}, {"elb_id": "persons:Q59391083", "name": "Pawłowski, Roman", "birth_year": "", "death_year": "", "status": "linked, unconfirmed", "qid": "Q59391083", "qid_by_id": "", "qid_final": "Q59391083", "viaf_id": "", "nkc_id": "", "viaf": "", "plwabn": "", "nkc": "", "isni": "", "gnd": "", "lc": "", "bne": "", "nukat": "", "bn_status": "ambiguous", "bn_birth": "", "bn_death": "", "bn_occupation": "", "viaf_status": "", "viaf_birth": "", "viaf_death": "", "record_ids": "pl.pl000616896|pl.pl000668410"}, {"elb_id": "persons:Q11692911", "name": "Foks, Darek", "birth_year": "1966", "death_year": "", "status": "linked, confirmed", "qid": "Q11692911", "qid_by_id": "Q11692911", "qid_final": "Q11692911", "viaf_id": "61856625", "nkc_id": "", "viaf": "61856625", "plwabn": "9810581651705606", "nkc": "jo20010091983", "isni": "0000000078480965", "gnd": "1051713730", "lc": "no96003541", "bne": "", "nukat": "n95200682", "bn_status": "matched", "bn_birth": "1966", "bn_death": "", "bn_occupation": "Pisarze polscy; Literatura polska", "viaf_status": "ok", "viaf_birth": "1966", "viaf_death": "", "record_ids": "pl.pl000616916|pl.pl000622436"}, {"elb_id": "persons:af516f0e", "name": "Kaszyński, Stanisław", "birth_year": "", "death_year": "", "status": "name candidate", "qid": "", "qid_by_id": "", "qid_final": "", "viaf_id": "", "nkc_id": "", "viaf": "", "plwabn": "", "nkc": "", "isni": "", "gnd": "", "lc": "", "bne": "", "nukat": "", "bn_status": "ambiguous", "bn_birth": "", "bn_death": "", "bn_occupation": "", "viaf_status": "", "viaf_birth": "", "viaf_death": "", "record_ids": "pl.pl000616937"}, {"elb_id": "persons:f658b041", "name": "Targoń, Joanna", "birth_year": "", "death_year": "", "status": "to create", "qid": "", "qid_by_id": "", "qid_final": "", "viaf_id": "", "nkc_id": "", "viaf": "162275192", "plwabn": "9810623609405606", "nkc": "", "isni": "0000000373692725", "gnd": "", "lc": "n2018067220", "bne": "", "nukat": "n2004087468", "bn_status": "matched", "bn_birth": "", "bn_death": "", "bn_occupation": "", "viaf_status": "ok", "viaf_birth": "", "viaf_death": "", "record_ids": "pl.pl000616938"}, {"elb_id": "persons:Q716845", "name": "Tischner, Józef", "birth_year": "1931", "death_year": "2000", "status": "linked, confirmed", "qid": "Q716845", "qid_by_id": "Q716845", "qid_final": "Q716845", "viaf_id": "27075753", "nkc_id": "", "viaf": "27075753", "plwabn": "9810701966805606", "nkc": "jn20010601036", "isni": "0000000083664179", "gnd": "119304740", "lc": "n82093230", "bne": "", "nukat": "n94002986", "bn_status": "matched", "bn_birth": "1931", "bn_death": "2000", "bn_occupation": "Filozofowie i filozofki Nauczyciele akademiccy i nauczycielki akademickie Duchowieństwo katolickie; Katolicyzm Filozofia", "viaf_status": "ok", "viaf_birth": "1931", "viaf_death": "2000", "record_ids": "pl.pl000616957|pl.pl000616959|pl.pl000616960|pl.pl000616998|pl.pl000616999|pl.pl000617116|pl.pl000668372"}, {"elb_id": "persons:0ba05d24", "name": "Michnik, Adam", "birth_year": "", "death_year": "", "status": "found by identifier", "qid": "", "qid_by_id": "Q163714", "qid_final": "Q163714", "viaf_id": "", "nkc_id": "", "viaf": "102375292", "plwabn": "9810537910705606", "nkc": "jn19990005706", "isni": "0000000121459273", "gnd": "119238616", "lc": "n80073828", "bne": "", "nukat": "n94000838", "bn_status": "matched", "bn_birth": "1946", "bn_death": "", "bn_occupation": "Redaktorzy naczelni i redaktorki naczelne Dziennikarze i dziennikarki Historycy i historyczki Politycy i polityczki Publicyści i publicystki; Historia Dziennikarstwo Polityka Publicystyka", "viaf_status": "ok", "viaf_birth": "1946", "viaf_death": "", "record_ids": "pl.pl000616959"}, {"elb_id": "persons:af86f09c", "name": "Kucia, Monika", "birth_year": "", "death_year": "", "status": "to create", "qid": "", "qid_by_id": "", "qid_final": "", "viaf_id": "", "nkc_id": "", "viaf": "311143441", "plwabn": "9810696336205606", "nkc": "", "isni": "0000000370810079", "gnd": "", "lc": "", "bne": "", "nukat": "n2006080492", "bn_status": "matched", "bn_birth": "", "bn_death": "", "bn_occupation": "", "viaf_status": "ok", "viaf_birth": "", "viaf_death": "", "record_ids": "pl.pl000616999|pl.pl000624396|pl.pl000624399|pl.pl000625239"}, {"elb_id": "persons:b4031bc5", "name": "JOSZ", "birth_year": "", "death_year": "", "status": "name candidate", "qid": "", "qid_by_id": "", "qid_final": "", "viaf_id": "", "nkc_id": "", "viaf": "", "plwabn": "", "nkc": "", "isni": "", "gnd": "", "lc": "", "bne": "", "nukat": "", "bn_status": "not found", "bn_birth": "", "bn_death": "", "bn_occupation": "", "viaf_status": "", "viaf_birth": "", "viaf_death": "", "record_ids": "pl.pl000617017|pl.pl000668357|pl.pl000668380"}, {"elb_id": "persons:9da3b88d", "name": "Krokos, Jan", "birth_year": "", "death_year": "", "status": "found by identifier", "qid": "", "qid_by_id": "Q93238943", "qid_final": "Q93238943", "viaf_id": "", "nkc_id": "", "viaf": "27480535", "plwabn": "9810611443105606", "nkc": "mub20231204545", "isni": "0000000115633722", "gnd": "1355842964", "lc": "n2005013560", "bne": "", "nukat": "n94000677", "bn_status": "matched", "bn_birth": "1952", "bn_death": "", "bn_occupation": "Kapłani Filozofowie i filozofki; Katolicyzm Filozofia", "viaf_status": "ok", "viaf_birth": "1952", "viaf_death": "", "record_ids": "pl.pl000617018"}, {"elb_id": "persons:Q333106", "name": "Belloc, Hilaire", "birth_year": "1870", "death_year": "1953", "status": "linked, confirmed", "qid": "Q333106", "qid_by_id": "Q333106", "qid_final": "Q333106", "viaf_id": "59113521", "nkc_id": "jo20010088886", "viaf": "59113521", "plwabn": "9810533718505606", "nkc": "jo20010088886", "isni": "0000000121348776", "gnd": "118658077", "lc": "n80046751", "bne": "", "nukat": "n93080219", "bn_status": "matched", "bn_birth": "1870", "bn_death": "1953", "bn_occupation": "Pisarze angielscy Politycy i polityczki Satyrycy; Literatura angielska Polityka", "viaf_status": "ok", "viaf_birth": "1870", "viaf_death": "1953", "record_ids": "pl.pl000617056"}, {"elb_id": "persons:Q157318", "name": "Kołakowski, Leszek", "birth_year": "1927", "death_year": "2009", "status": "linked, confirmed", "qid": "Q157318", "qid_by_id": "Q157318", "qid_final": "Q157318", "viaf_id": "97386978", "nkc_id": "", "viaf": "97386978", "plwabn": "9810578154705606", "nkc": "jn20000603472", "isni": "0000000122832914", "gnd": "118564730", "lc": "n50044434", "bne": "981060816639608606", "nukat": "n93126763", "bn_status": "matched", "bn_birth": "1927", "bn_death": "2009", "bn_occupation": "Filozofowie i filozofki Historycy i historyczki filozofii Pisarze polscy; Filozofia Historia filozofii Historia idei", "viaf_status": "ok", "viaf_birth": "1927", "viaf_death": "2009", "record_ids": "pl.pl000617116"}, {"elb_id": "persons:9406ed1b", "name": "Rogacka, Joanna", "birth_year": "", "death_year": "", "status": "to create", "qid": "", "qid_by_id": "", "qid_final": "", "viaf_id": "", "nkc_id": "", "viaf": "101838448", "plwabn": "9810617552005606", "nkc": "", "isni": "0000000071784499", "gnd": "", "lc": "", "bne": "", "nukat": "n96003795", "bn_status": "matched", "bn_birth": "", "bn_death": "", "bn_occupation": "", "viaf_status": "ok", "viaf_birth": "", "viaf_death": "", "record_ids": "pl.pl000617196"}, {"elb_id": "persons:385b1032", "name": "Pejchinova, Ana", "birth_year": "", "death_year": "", "status": "insufficient data", "qid": "", "qid_by_id": "", "qid_final": "", "viaf_id": "", "nkc_id": "", "viaf": "", "plwabn": "", "nkc": "", "isni": "", "gnd": "", "lc": "", "bne": "", "nukat": "", "bn_status": "not found", "bn_birth": "", "bn_death": "", "bn_occupation": "", "viaf_status": "", "viaf_birth": "", "viaf_death": "", "record_ids": "pl.pl000617216|pl.pl000617217|pl.pl000617236|pl.pl000617256|pl.pl000617258"}], "history": [{"run": "2026-12-16 08:00", "input": "elb_entities.csv", "persons": 50, "status: linked, confirmed": 23, "status: to create": 9, "status: name candidate": 6, "status: found by identifier": 5, "status: insufficient data": 5, "status: linked, unconfirmed": 2, "bn matched": 34, "viaf clusters": 37, "viaf source vs bn": 0, "qs new items": 9, "qs id statements": 2, "id conflicts": 0, "name candidates": 8, "write-back rows": 5, "with qid": 30}]};
+
+const STATUSES = ['linked, confirmed', 'linked, unconfirmed', 'found by identifier', 'matched by review',
+  'linked, conflict', 'several items by identifier', 'name candidate', 'to create', 'insufficient data'];
+const GROUP = {'linked, confirmed': 0, 'linked, unconfirmed': 0, 'found by identifier': 0, 'matched by review': 0,
+  'linked, conflict': 1, 'several items by identifier': 1, 'name candidate': 1, 'to create': 2, 'insufficient data': 2};
+const GROUPS = ['In Wikidata', 'Needs review', 'Not in Wikidata'];
+const SERIES = ['var(--s1)', 'var(--s2)', 'var(--s3)'];
+const P = DATA.persons, N = P.length;
+const pct = (a, b) => b ? (100 * a / b).toFixed(1) + '%' : '–';
+const fmt = n => n.toLocaleString('en');
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]));
+const $ = id => document.getElementById(id);
+const NS = 'http://www.w3.org/2000/svg';
+function el(tag, attrs, parent) {
+  const e = document.createElementNS(NS, tag);
+  for (const k in attrs) e.setAttribute(k, attrs[k]);
+  if (parent) parent.appendChild(e);
+  return e;
+}
+const tip = $('tip');
+function hover(node, text) {
+  node.addEventListener('mousemove', e => { tip.textContent = text; tip.style.display = 'block';
+    tip.style.left = (e.clientX + 12) + 'px'; tip.style.top = (e.clientY + 12) + 'px'; });
+  node.addEventListener('mouseleave', () => { tip.style.display = 'none'; });
+}
+function table(rows, cols) {
+  return '<table><tr>' + cols.map(c => `<th class="${c.n ? 'n' : ''}">${esc(c.h)}</th>`).join('') + '</tr>' +
+    rows.map(r => '<tr>' + cols.map(c => `<td class="${c.n ? 'n' : ''}">${c.html ? c.v(r) : esc(c.v(r))}</td>`).join('') + '</tr>').join('') +
+    '</table>';
+}
+function dataTable(container, rows, cols) {
+  const d = document.createElement('details');
+  d.innerHTML = '<summary>Data table</summary>' + table(rows, cols);
+  container.appendChild(d);
+}
+function legend(container, names) {
+  const d = document.createElement('div'); d.className = 'legend';
+  d.innerHTML = names.map((n, i) => `<span><i style="background:${SERIES[i]}"></i>${esc(n)}</span>`).join('');
+  container.appendChild(d);
+}
+
+// Horizontal bars. rows: [{label, values: [..]}], series names; stacked if several values; max: axis maximum.
+function hbars(container, rows, series, {max, unit = '', grouped = false, fmtV = v => fmt(v)} = {}) {
+  const W = 1000, LW = 210, RW = 70, BH = 18, GAP = 8, nS = series.length;
+  const rowH = grouped ? nS * (BH + 2) + GAP : BH + GAP;
+  const H = rows.length * rowH + 24;
+  if (!max) {   // round the axis up to 4 ticks of 1, 2 or 5 x 10^k
+    const m = Math.max(1, ...rows.map(r => grouped ? Math.max(...r.values) : r.values.reduce((a, b) => a + b, 0)));
+    const raw = m / 4, mag = 10 ** Math.floor(Math.log10(raw));
+    max = 4 * Math.max(1, [1, 2, 5, 10].map(f => f * mag).find(f => f >= raw));
+  }
+  if (nS > 1) legend(container, series);
+  const svg = el('svg', {viewBox: `0 0 ${W} ${H}`, role: 'img'}, container);
+  const x = v => LW + (W - LW - RW) * v / max;
+  for (let t = 0; t <= 4; t++) {
+    const v = max * t / 4, X = x(v);
+    el('line', {x1: X, x2: X, y1: 0, y2: H - 20, class: 'grid'}, svg);
+    el('text', {x: X, y: H - 6, 'text-anchor': 'middle'}, svg).textContent = (unit === '%' ? Math.round(v) : fmt(Math.round(v))) + unit;
+  }
+  rows.forEach((r, i) => {
+    const y0 = i * rowH;
+    el('text', {x: LW - 8, y: y0 + (grouped ? (rowH - GAP) / 2 : BH / 2) + 4, 'text-anchor': 'end', class: 'lbl'}, svg).textContent = r.label;
+    let acc = 0;
+    r.values.forEach((v, j) => {
+      const y = grouped ? y0 + j * (BH + 2) : y0;
+      const x0 = grouped ? x(0) : x(acc), w = Math.max(0, x(grouped ? v : acc + v) - x0 - (grouped ? 0 : 2));
+      const rect = el('rect', {x: x0, y, width: Math.max(w, v > 0 ? 1 : 0), height: BH, rx: 3, fill: SERIES[j]}, svg);
+      hover(rect, `${r.label}${nS > 1 ? ' · ' + series[j] : ''}\n${fmtV(v, r, j)}`);
+      if (grouped && v > 0) el('text', {x: x0 + w + 6, y: y + BH / 2 + 4}, svg).textContent = fmtV(v, r, j);
+      acc += v;
+    });
+    if (!grouped) el('text', {x: x(acc) + 6, y: y0 + BH / 2 + 4}, svg).textContent = fmtV(acc, r, -1);
+  });
+}
+
+// ---- header and tiles
+const run = DATA.history.length ? DATA.history[DATA.history.length - 1] : {};
+$('meta').textContent = `Input: ${run.input || '–'} · run: ${run.run || '–'} · ${fmt(N)} persons`;
+const count = s => P.filter(p => p.status === s).length;
+const srcQ = P.filter(p => p.qid).length, finQ = P.filter(p => p.qid_final).length;
+const tiles = [
+  [fmt(N), 'persons'],
+  [pct(srcQ, N), `with QID in source (${fmt(srcQ)})`],
+  [pct(finQ, N), `with QID after matching (${fmt(finQ)})`],
+  [fmt(count('found by identifier') + count('matched by review')), 'new QIDs for write-back'],
+  [fmt(count('to create')), 'new items proposed'],
+  [fmt(run['qs id statements'] ?? 0), 'identifier statements proposed'],
+  [fmt(count('linked, conflict') + count('several items by identifier')), 'link conflicts'],
+  [fmt(count('name candidate')), 'persons with name candidates'],
+];
+$('tiles').innerHTML = tiles.map(([v, l]) => `<div class="tile"><div class="v">${v}</div><div class="l">${esc(l)}</div></div>`).join('');
+
+// ---- status
+const st = STATUSES.map(s => ({label: s, values: [count(s)]})).filter(r => r.values[0] > 0);
+hbars($('c-status'), st, ['Persons'], {fmtV: v => `${fmt(v)} (${pct(v, N)})`});
+dataTable($('c-status'), st, [{h: 'Status', v: r => r.label}, {h: 'Persons', n: 1, v: r => fmt(r.values[0])}, {h: 'Share', n: 1, v: r => pct(r.values[0], N)}]);
+
+// ---- identifier coverage
+const IDS = [['QID', 'qid', 'qid_final'], ['VIAF', 'viaf_id', 'viaf'], ['BN (PLWABN)', null, 'plwabn'], ['NKC', 'nkc_id', 'nkc'],
+  ['ISNI', null, 'isni'], ['GND', null, 'gnd'], ['LC', null, 'lc'], ['BNE', null, 'bne'], ['NUKAT', null, 'nukat']];
+const idRows = IDS.map(([label, a, b]) => {
+  const ca = a ? P.filter(p => p[a]).length : 0, cb = P.filter(p => p[b]).length;
+  return {label, values: [100 * ca / N, 100 * cb / N], counts: [ca, cb]};
+});
+hbars($('c-ids'), idRows, ['Source', 'After enrichment'], {grouped: true, max: 100, unit: '%',
+  fmtV: (v, r, j) => `${v.toFixed(1)}% (${fmt(r.counts[j])})`});
+dataTable($('c-ids'), idRows, [{h: 'Identifier', v: r => r.label}, {h: 'Source', n: 1, v: r => fmt(r.counts[0])},
+  {h: 'After enrichment', n: 1, v: r => fmt(r.counts[1])}, {h: 'Gain', n: 1, v: r => '+' + fmt(r.counts[1] - r.counts[0])}]);
+
+// ---- decades
+const yearOf = p => +(p.birth_year || p.bn_birth || p.viaf_birth || 0);
+const withYear = P.filter(p => yearOf(p) > 1000);
+$('decade-note').textContent = `Birth year from source, BN or VIAF. ${fmt(N - withYear.length)} of ${fmt(N)} persons have no known birth year and are not shown.`;
+const dec = {};
+withYear.forEach(p => { const d = Math.floor(yearOf(p) / 10) * 10; (dec[d] ||= [0, 0, 0])[GROUP[p.status]]++; });
+const ds = Object.keys(dec).map(Number), decRows = [];
+for (let d = Math.min(...ds); d <= Math.max(...ds); d += 10) decRows.push({label: d + 's', values: dec[d] || [0, 0, 0]});
+hbars($('c-decades'), decRows, GROUPS);
+dataTable($('c-decades'), decRows, [{h: 'Decade', v: r => r.label}, ...GROUPS.map((g, j) => ({h: g, n: 1, v: r => fmt(r.values[j])}))]);
+
+// ---- sources
+const srcRows = [
+  ['BN: matched', p => p.bn_status === 'matched'], ['BN: ambiguous', p => p.bn_status === 'ambiguous'],
+  ['BN: not found', p => p.bn_status === 'not found'], ['VIAF: cluster retrieved', p => p.viaf_status === 'ok'],
+  ['VIAF: id not resolvable', p => p.viaf_status && p.viaf_status !== 'ok'], ['VIAF: no id', p => !p.viaf_status],
+].map(([label, f]) => ({label, values: [P.filter(f).length]}));
+hbars($('c-sources'), srcRows, ['Persons'], {fmtV: v => `${fmt(v)} (${pct(v, N)})`});
+
+// ---- history
+const H = DATA.history;
+if (H.length > 1) {
+  const hr = H.map(h => ({label: h.run, values: [100 * (h['with qid'] || 0) / h.persons], h}));
+  hbars($('c-history'), hr, ['With QID'], {max: 100, unit: '%', fmtV: (v, r) => `${v.toFixed(1)}% (${fmt(r.h['with qid'])} of ${fmt(r.h.persons)})`});
+} else {
+  $('c-history').innerHTML = '<p>One run recorded. The chart of QID coverage over runs appears from the second run.</p>';
+}
+const hcols = ['run', 'input', 'persons', 'with qid', 'qs new items', 'qs id statements', 'write-back rows', 'id conflicts', 'name candidates'];
+$('t-history').innerHTML = table(H, hcols.map(c => ({h: c, n: c !== 'run' && c !== 'input', v: r => r[c] ?? ''})));
+
+// ---- persons table
+STATUSES.forEach(s => { if (count(s)) $('f-status').insertAdjacentHTML('beforeend', `<option>${esc(s)}</option>`); });
+const link = (url, text) => text ? `<a href="${esc(url)}" target="_blank" rel="noopener">${esc(text)}</a>` : '';
+const pcols = [
+  {h: 'Name', v: p => p.name},
+  {h: 'Dates', v: p => [p.birth_year || p.bn_birth || p.viaf_birth, p.death_year || p.bn_death || p.viaf_death].join('–').replace(/^–$/, '')},
+  {h: 'Status', v: p => p.status},
+  {h: 'QID', html: 1, v: p => link('https://www.wikidata.org/wiki/' + p.qid_final, p.qid_final) +
+    (p.qid_by_id && p.qid_by_id !== p.qid_final ? ' <span class="meta">by id: ' + esc(p.qid_by_id) + '</span>' : '')},
+  {h: 'VIAF', html: 1, v: p => link('https://viaf.org/viaf/' + p.viaf, p.viaf)},
+  {h: 'BN', v: p => p.plwabn},
+  {h: 'BN occupation', v: p => p.bn_occupation},
+  {h: 'ELB record', html: 1, v: p => { const r = (p.record_ids || '').split('|')[0];
+    return link('https://literarybibliography.eu/pl/results/biblio/record/' + r, r); }},
+];
+function renderPersons() {
+  const s = $('f-status').value, q = $('f-name').value.trim().toLowerCase();
+  const rows = P.filter(p => (!s || p.status === s) && (!q || p.name.toLowerCase().includes(q)));
+  $('f-count').textContent = `${fmt(rows.length)} of ${fmt(N)}`;
+  $('t-persons').innerHTML = table(rows, pcols).replace(/^<table>|<\/table>$/g, '');
+}
+$('f-status').onchange = $('f-name').oninput = renderPersons;
+renderPersons();
+</script>
+</body>
+</html>
