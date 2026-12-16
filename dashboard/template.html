@@ -158,13 +158,15 @@ tr.form-row > td { background: var(--surface-2); }
   same title, from Polish Wikipedia (<code>Kategoria:Czasopisma w języku polskim</code>, matched on the English or Polish label
   of the linked item) or from the Wikidata title search of notebook 06; to be confirmed by a reviewer.
   An unambiguous candidate is filled in as the new QID in the review form.
+  VIAF / ISSN: identifiers of the linked Wikidata item (P214, P236; <code>viaf-issn.csv</code>); for a wrong link they belong
+  to the wrongly linked item, not to the magazine.
   In ELB (source): the magazine as ELB has it, with the number of ELB records and the origin of the value. Only
   &ldquo;ELB records&rdquo; gives the title as catalogued in the source records; the ELB magazine list shows the label of the
   linked item, and the earlier manual list gives a Wikidata name with an approximate record count.
   &ldquo;Not retrieved&rdquo;: none of these sources has the magazine. Review: decisions (relink, create, keep) are stored by <code>backend/app.py</code> when
   the page is served by it, otherwise in this browser; download <code>decisions.csv</code> to keep or share them.</p>
 <div class="filters" id="m-filters">
-  <input id="m-f-name" type="search" placeholder="Search: title, QID, class, candidate" aria-label="Search magazines">
+  <input id="m-f-name" type="search" placeholder="Search: title, QID, class, VIAF, ISSN, candidate" aria-label="Search magazines">
   <label>Show <select id="m-f-scope"><option value="bad">wrong links</option><option value="all">all magazines</option></select></label>
   <label>Linked item <select id="m-f-kind"><option value="">all</option></select></label>
   <label>Candidate <select id="m-f-cand"><option value="">all</option><option value="1">with candidate</option>
@@ -386,6 +388,7 @@ const bad = M.filter(m => KINDS.includes(m.kind)), ok = M.filter(m => m.kind ===
 const diff = M.filter(m => m.kind === 'title differs');
 const notChecked = Math.max(0, TOTAL - M.length);
 const badRec = bad.reduce((a, m) => a + m.records, 0), badRecKnown = bad.filter(m => m.records_known).length;
+const HASIDS = M.some(m => m.VIAF || m.ISSN);
 const HASREC = M.some(m => m.records_known), HASCAND = C.length > 0;   // columns shown only when the input has them
 if (DATA.magazines.note) $('m-note').textContent = DATA.magazines.note;
 $('m-meta').textContent = `Run: ${H.length ? H[H.length - 1].run : '–'} · ${fmt(TOTAL)} linked magazines in ELB`;
@@ -418,7 +421,7 @@ const wd = q => 'https://www.wikidata.org/wiki/' + q;
 const PLW = 'Polish Wikipedia: ';
 const SRC = Object.fromEntries((DATA.magazines.elb_source || []).map(s => [s.qid, s]));
 // search text per magazine: QID, labels, classes, ELB value, candidates
-const HAY = Object.fromEntries(M.map(m => [m.qid, [m.qid, m.wd_label, m.elb_title, m.classes, (SRC[m.qid] || {}).elb_titles,
+const HAY = Object.fromEntries(M.map(m => [m.qid, [m.qid, m.wd_label, m.elb_title, m.classes, m.VIAF, m.ISSN, (SRC[m.qid] || {}).elb_titles,
   ...C.filter(c => c.qid === m.qid).flatMap(c => [c.cand_qid, c.cand_label, c.cand_desc])].join(' ').toLowerCase()]));
 const nrec = m => m.records || +((SRC[m.qid] || {}).records || '').replace(/\D.*$/, '') || 0;   // sort key
 const recLink = id => link('https://literarybibliography.eu/pl/results/biblio/record/' + id, id);
@@ -430,6 +433,9 @@ const mcols = [
   ...(M.some(m => m.title_checked) ? [{h: 'Title in ELB', v: m => m.elb_title}] : []),   // else it equals the Wikidata label
   {h: 'Linked to (Wikidata)', html: 1, v: m => link(wd(m.qid), m.qid) + ' ' + esc(m.wd_label) + '<br><span class="meta">' + esc(m.classes) + '</span>'},
   {h: 'Is a', v: m => m.kind},
+  ...(HASIDS ? [{h: 'VIAF / ISSN (linked item)', html: 1, v: m => [
+    ...m.VIAF.split('|').filter(Boolean).map(v => 'VIAF ' + link('https://viaf.org/viaf/' + v, v)),
+    ...m.ISSN.split('|').filter(Boolean).map(v => 'ISSN ' + link('https://portal.issn.org/resource/ISSN/' + v, v))].join('<br>')}] : []),
   ...(HASREC ? [{h: 'Records', n: 1, v: m => m.records_known ? fmt(m.records) : '–'}] : []),
   ...(HASCAND ? [{h: 'Candidate', html: 1, v: m => C.filter(c => c.qid === m.qid).map(c => link(wd(c.cand_qid), c.cand_qid) + ' ' +
     esc(c.cand_label) + '<br><span class="meta">' + (c.cand_desc.startsWith(PLW)
