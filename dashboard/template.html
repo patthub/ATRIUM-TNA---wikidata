@@ -1,0 +1,416 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ELB entities in Wikidata</title>
+<style>
+:root {
+  color-scheme: light;
+  --surface: #ffffff; --surface-2: #f6f6f6; --border: #e2e2e2;
+  --text: #191919; --text-2: #666666;
+  --s1: #257de0; --s2: #f47230; --s3: #00b894;
+  --grid: #ececec;
+  font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --surface: #191919; --surface-2: #222222; --border: #333333;
+    --text: #efefef; --text-2: #9c9c9c;
+    --s1: #338ced; --s2: #e76624; --s3: #00a888;
+    --grid: #2c2c2c;
+  }
+}
+body { margin: 0; background: var(--surface); color: var(--text); }
+main { max-width: 1100px; margin: 0 auto; padding: 24px 20px 60px; }
+h1 { font-size: 22px; margin: 0 0 4px; }
+h2.part { font-size: 20px; margin: 48px 0 4px; border-top: 2px solid var(--text); }
+nav a { margin-right: 14px; }
+h2 { font-size: 17px; margin: 36px 0 6px; padding-top: 12px; border-top: 1px solid var(--border); }
+p, .meta { color: var(--text-2); margin: 4px 0 12px; max-width: 80ch; }
+code { font-size: 12.5px; }
+a { color: var(--s1); }
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 10px; margin: 16px 0; }
+.tile { background: var(--surface-2); border-radius: 6px; padding: 12px 14px; }
+.tile .v { font-size: 24px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.tile .l { color: var(--text-2); font-size: 12.5px; }
+.chart { position: relative; }
+.chart svg { display: block; width: 100%; height: auto; overflow: visible; }
+.chart text { fill: var(--text-2); font-size: 11.5px; }
+.chart text.lbl { fill: var(--text); }
+.chart .grid { stroke: var(--grid); }
+.legend { display: flex; gap: 16px; flex-wrap: wrap; font-size: 12.5px; color: var(--text-2); margin: 4px 0 6px; }
+.legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 5px; vertical-align: -1px; }
+#tip { position: fixed; pointer-events: none; background: var(--text); color: var(--surface); padding: 5px 8px;
+       border-radius: 4px; font-size: 12px; display: none; z-index: 10; white-space: pre; }
+details { margin: 6px 0 0; }
+summary { cursor: pointer; color: var(--text-2); font-size: 12.5px; }
+table { border-collapse: collapse; width: 100%; font-size: 12.5px; margin-top: 6px; }
+th, td { text-align: left; padding: 4px 8px; border-bottom: 1px solid var(--border); vertical-align: top; }
+th { color: var(--text-2); font-weight: 500; }
+td.n, th.n { text-align: right; font-variant-numeric: tabular-nums; }
+.filters { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin: 8px 0; }
+select, input { font: inherit; padding: 4px 6px; background: var(--surface); color: var(--text);
+                border: 1px solid var(--border); border-radius: 4px; }
+.scroll { max-height: 520px; overflow: auto; border: 1px solid var(--border); border-radius: 4px; }
+.scroll table { margin: 0; }
+.scroll th { position: sticky; top: 0; background: var(--surface); }
+</style>
+</head>
+<body>
+<main>
+<h1>ELB entities in Wikidata</h1>
+<nav><a href="#persons">Persons</a><a href="#magazines">Magazines</a></nav>
+
+<section id="persons" hidden>
+<h2 class="part">Persons</h2>
+<div class="meta" id="meta"></div>
+
+<div class="tiles" id="tiles"></div>
+
+<h2>Status</h2>
+<p>Classification of each person after identifier lookup and name search. Definitions in <a href="#definitions">Definitions</a>.</p>
+<div class="chart" id="c-status"></div>
+
+<h2>Identifier coverage</h2>
+<p>Share of persons with each identifier in the source data and after enrichment from the National Library of Poland (BN)
+  and VIAF. QID after enrichment includes QIDs found by identifier and accepted name matches; it excludes items not yet created.</p>
+<div class="chart" id="c-ids"></div>
+
+<h2>Persons by birth decade</h2>
+<p id="decade-note"></p>
+<div class="chart" id="c-decades"></div>
+
+<h2>External sources</h2>
+<p>BN: name match against the BN authority file. VIAF: cluster retrieved for the VIAF id from the source or from BN.</p>
+<div class="chart" id="c-sources"></div>
+
+<h2>Run history</h2>
+<p>One row per pipeline run (<code>history.csv</code>).</p>
+<div class="chart" id="c-history"></div>
+<div id="t-history"></div>
+
+<h2>Persons</h2>
+<div class="filters">
+  <label>Status <select id="f-status"><option value="">all</option></select></label>
+  <label>Name <input id="f-name" type="search" placeholder="substring"></label>
+  <span class="meta" id="f-count"></span>
+</div>
+<div class="scroll"><table id="t-persons"></table></div>
+
+<h2 id="definitions">Definitions: person status</h2>
+<table>
+  <tr><th>Status</th><th>Condition</th><th>Output</th></tr>
+  <tr><td>linked, confirmed</td><td>Source QID equals the QID found by identifier.</td><td>Missing identifiers: <code>qs_add_ids.txt</code></td></tr>
+  <tr><td>linked, unconfirmed</td><td>Source QID; no identifier points to any item.</td><td>Missing identifiers: <code>qs_add_ids.txt</code></td></tr>
+  <tr><td>linked, conflict</td><td>Source QID differs from the QID found by identifier.</td><td><code>link_conflicts.csv</code></td></tr>
+  <tr><td>found by identifier</td><td>No source QID; identifiers point to exactly one item.</td><td><code>elb_writeback.csv</code>, <code>qs_add_ids.txt</code></td></tr>
+  <tr><td>several items by identifier</td><td>Identifiers point to more than one item.</td><td><code>link_conflicts.csv</code></td></tr>
+  <tr><td>matched by review</td><td>Name candidate accepted in <code>name_candidates_reviewed.csv</code>.</td><td><code>elb_writeback.csv</code>, <code>qs_add_ids.txt</code></td></tr>
+  <tr><td>name candidate</td><td>Human item with an identical label or alias, or matching years; life dates not contradictory.</td><td><code>name_candidates.csv</code></td></tr>
+  <tr><td>to create</td><td>No item found; VIAF or BN identifier available.</td><td><code>qs_create.txt</code>, <code>to_create.csv</code></td></tr>
+  <tr><td>insufficient data</td><td>No item found; no VIAF or BN identifier.</td><td>none</td></tr>
+</table>
+<p style="margin-top:12px">Sources: ELB search API (<code>literarybibliography.eu/pl/api</code>), BN authority API
+  (<code>data.bn.org.pl/api/institutions/authorities</code>), VIAF cluster records (<code>viaf.org/viaf/{id}</code>),
+  Wikidata Query Service and <code>wbsearchentities</code>. Generated by <code>notebooks/05_persons_to_wikidata.ipynb</code>
+  and <code>scripts/build_dashboard.py</code>.</p>
+</section>
+
+<section id="magazines" hidden>
+<h2 class="part">Magazines</h2>
+<div class="meta" id="m-meta"></div>
+<p>Magazines linked to Wikidata in ELB (<code>/en/results/magazines</code>). A link is wrong when the linked item is not a
+  periodical: a place, a person, a musical group, a broadcaster, a book series. Generated by
+  <code>notebooks/06_magazines_links.ipynb</code>.</p>
+<p id="m-note"></p>
+<div class="tiles" id="m-tiles"></div>
+
+<h2>Linked magazines by check result</h2>
+<p>Wrong: the linked item is not a periodical, or the QID is a redirect. Correct: periodical with a matching label.
+  Not checked: no data retrieved for this run.</p>
+<div class="chart" id="m-overview"></div>
+
+<h2>Wrong links: what the linked item is</h2>
+<p>Class of the linked Wikidata item (P31). Bars: number of magazines; labels also give the number of ELB records citing them.</p>
+<div class="chart" id="m-kind"></div>
+
+<h2>Wrong links</h2>
+<p>Sorted by number of ELB records. Records: exact for the ELB list, approximate for entries from the manual list,
+  &ldquo;–&rdquo; where unknown.
+  Manual list: classification in <code>revistas_mal_enlazadas.csv</code>. Candidate: periodical found in Wikidata by title
+  search; to be confirmed by a reviewer.</p>
+<div class="filters">
+  <label>Linked item <select id="m-f-kind"><option value="">all</option></select></label>
+  <label>Title <input id="m-f-name" type="search" placeholder="substring"></label>
+  <span class="meta" id="m-f-count"></span>
+</div>
+<div class="scroll"><table id="m-table"></table></div>
+
+<h2>Run history</h2>
+<div id="m-history"></div>
+
+<h2 id="m-definitions">Definitions: magazine check</h2>
+<table>
+  <tr><th>Result</th><th>Condition</th></tr>
+  <tr><td>correct</td><td>Item is a periodical (P31/P279* periodical, magazine, newspaper, academic or scientific journal) and a label or alias matches the title (similarity &ge; 0.85).</td></tr>
+  <tr><td>title differs</td><td>Item is a periodical; no label or alias matches the title. Counted as wrong only after review.</td></tr>
+  <tr><td>wrong: person</td><td>Item is an instance of human (Q5).</td></tr>
+  <tr><td>wrong: place</td><td>Item has coordinates (P625).</td></tr>
+  <tr><td>wrong: musical group</td><td>Item is a musical group or band.</td></tr>
+  <tr><td>wrong: broadcaster or website</td><td>Item is a television or radio station, broadcaster or website. To be reviewed: ELB may cite broadcasts or web portals as sources.</td></tr>
+  <tr><td>wrong: other organization</td><td>Item is an organization (P31/P279* Q43229), e.g. broadcaster, publisher.</td></tr>
+  <tr><td>wrong: other</td><td>Any other class, e.g. book series; also items without P31 and deleted items.</td></tr>
+  <tr><td>redirect</td><td>QID redirects to another item; ELB should store the target QID.</td></tr>
+</table>
+</section>
+</main>
+<div id="tip"></div>
+
+<script>
+const DATA = /*__DATA__*/null;
+
+const STATUSES = ['linked, confirmed', 'linked, unconfirmed', 'found by identifier', 'matched by review',
+  'linked, conflict', 'several items by identifier', 'name candidate', 'to create', 'insufficient data'];
+const GROUP = {'linked, confirmed': 0, 'linked, unconfirmed': 0, 'found by identifier': 0, 'matched by review': 0,
+  'linked, conflict': 1, 'several items by identifier': 1, 'name candidate': 1, 'to create': 2, 'insufficient data': 2};
+const GROUPS = ['In Wikidata', 'Needs review', 'Not in Wikidata'];
+const SERIES = ['var(--s1)', 'var(--s2)', 'var(--s3)'];
+const pct = (a, b) => b ? (100 * a / b).toFixed(1) + '%' : '–';
+const fmt = n => n.toLocaleString('en');
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]));
+const $ = id => document.getElementById(id);
+const NS = 'http://www.w3.org/2000/svg';
+function el(tag, attrs, parent) {
+  const e = document.createElementNS(NS, tag);
+  for (const k in attrs) e.setAttribute(k, attrs[k]);
+  if (parent) parent.appendChild(e);
+  return e;
+}
+const tip = $('tip');
+function hover(node, text) {
+  node.addEventListener('mousemove', e => { tip.textContent = text; tip.style.display = 'block';
+    tip.style.left = (e.clientX + 12) + 'px'; tip.style.top = (e.clientY + 12) + 'px'; });
+  node.addEventListener('mouseleave', () => { tip.style.display = 'none'; });
+}
+function table(rows, cols) {
+  return '<table><tr>' + cols.map(c => `<th class="${c.n ? 'n' : ''}">${esc(c.h)}</th>`).join('') + '</tr>' +
+    rows.map(r => '<tr>' + cols.map(c => `<td class="${c.n ? 'n' : ''}">${c.html ? c.v(r) : esc(c.v(r))}</td>`).join('') + '</tr>').join('') +
+    '</table>';
+}
+function dataTable(container, rows, cols) {
+  const d = document.createElement('details');
+  d.innerHTML = '<summary>Data table</summary>' + table(rows, cols);
+  container.appendChild(d);
+}
+function legend(container, names) {
+  const d = document.createElement('div'); d.className = 'legend';
+  d.innerHTML = names.map((n, i) => `<span><i style="background:${SERIES[i]}"></i>${esc(n)}</span>`).join('');
+  container.appendChild(d);
+}
+
+// Horizontal bars. rows: [{label, values: [..]}], series names; stacked if several values; max: axis maximum.
+function hbars(container, rows, series, {max, unit = '', grouped = false, fmtV = v => fmt(v)} = {}) {
+  const W = 1000, LW = 210, RW = 70, BH = 18, GAP = 8, nS = series.length;
+  const rowH = grouped ? nS * (BH + 2) + GAP : BH + GAP;
+  const H = rows.length * rowH + 24;
+  if (!max) {   // round the axis up to 4 ticks of 1, 2 or 5 x 10^k
+    const m = Math.max(1, ...rows.map(r => grouped ? Math.max(...r.values) : r.values.reduce((a, b) => a + b, 0)));
+    const raw = m / 4, mag = 10 ** Math.floor(Math.log10(raw));
+    max = 4 * Math.max(1, [1, 2, 5, 10].map(f => f * mag).find(f => f >= raw));
+  }
+  if (nS > 1) legend(container, series);
+  const svg = el('svg', {viewBox: `0 0 ${W} ${H}`, role: 'img'}, container);
+  const x = v => LW + (W - LW - RW) * v / max;
+  for (let t = 0; t <= 4; t++) {
+    const v = max * t / 4, X = x(v);
+    el('line', {x1: X, x2: X, y1: 0, y2: H - 20, class: 'grid'}, svg);
+    el('text', {x: X, y: H - 6, 'text-anchor': 'middle'}, svg).textContent = (unit === '%' ? Math.round(v) : fmt(Math.round(v))) + unit;
+  }
+  rows.forEach((r, i) => {
+    const y0 = i * rowH;
+    el('text', {x: LW - 8, y: y0 + (grouped ? (rowH - GAP) / 2 : BH / 2) + 4, 'text-anchor': 'end', class: 'lbl'}, svg).textContent = r.label;
+    let acc = 0;
+    r.values.forEach((v, j) => {
+      const y = grouped ? y0 + j * (BH + 2) : y0;
+      const x0 = grouped ? x(0) : x(acc), w = Math.max(0, x(grouped ? v : acc + v) - x0 - (grouped ? 0 : 2));
+      const rect = el('rect', {x: x0, y, width: Math.max(w, v > 0 ? 1 : 0), height: BH, rx: 3, fill: SERIES[j]}, svg);
+      hover(rect, `${r.label}${nS > 1 ? ' · ' + series[j] : ''}\n${fmtV(v, r, j)}`);
+      if (grouped && v > 0) el('text', {x: x0 + w + 6, y: y + BH / 2 + 4}, svg).textContent = fmtV(v, r, j);
+      acc += v;
+    });
+    if (!grouped) el('text', {x: x(acc) + 6, y: y0 + BH / 2 + 4}, svg).textContent = fmtV(acc, r, -1);
+  });
+}
+
+const link = (url, text) => text ? `<a href="${esc(url)}" target="_blank" rel="noopener">${esc(text)}</a>` : '';
+
+function personsPart() {
+$('persons').hidden = false;
+const P = DATA.persons.persons, N = P.length;
+// ---- header and tiles
+const run = DATA.persons.history.length ? DATA.persons.history[DATA.persons.history.length - 1] : {};
+$('meta').textContent = `Input: ${run.input || '–'} · run: ${run.run || '–'} · ${fmt(N)} persons`;
+const count = s => P.filter(p => p.status === s).length;
+const srcQ = P.filter(p => p.qid).length, finQ = P.filter(p => p.qid_final).length;
+const tiles = [
+  [fmt(N), 'persons'],
+  [pct(srcQ, N), `with QID in source (${fmt(srcQ)})`],
+  [pct(finQ, N), `with QID after matching (${fmt(finQ)})`],
+  [fmt(count('found by identifier') + count('matched by review')), 'new QIDs for write-back'],
+  [fmt(count('to create')), 'new items proposed'],
+  [fmt(run['qs id statements'] ?? 0), 'identifier statements proposed'],
+  [fmt(count('linked, conflict') + count('several items by identifier')), 'link conflicts'],
+  [fmt(count('name candidate')), 'persons with name candidates'],
+];
+$('tiles').innerHTML = tiles.map(([v, l]) => `<div class="tile"><div class="v">${v}</div><div class="l">${esc(l)}</div></div>`).join('');
+
+// ---- status
+const st = STATUSES.map(s => ({label: s, values: [count(s)]})).filter(r => r.values[0] > 0);
+hbars($('c-status'), st, ['Persons'], {fmtV: v => `${fmt(v)} (${pct(v, N)})`});
+dataTable($('c-status'), st, [{h: 'Status', v: r => r.label}, {h: 'Persons', n: 1, v: r => fmt(r.values[0])}, {h: 'Share', n: 1, v: r => pct(r.values[0], N)}]);
+
+// ---- identifier coverage
+const IDS = [['QID', 'qid', 'qid_final'], ['VIAF', 'viaf_id', 'viaf'], ['BN (PLWABN)', null, 'plwabn'], ['NKC', 'nkc_id', 'nkc'],
+  ['ISNI', null, 'isni'], ['GND', null, 'gnd'], ['LC', null, 'lc'], ['BNE', null, 'bne'], ['NUKAT', null, 'nukat']];
+const idRows = IDS.map(([label, a, b]) => {
+  const ca = a ? P.filter(p => p[a]).length : 0, cb = P.filter(p => p[b]).length;
+  return {label, values: [100 * ca / N, 100 * cb / N], counts: [ca, cb]};
+});
+hbars($('c-ids'), idRows, ['Source', 'After enrichment'], {grouped: true, max: 100, unit: '%',
+  fmtV: (v, r, j) => `${v.toFixed(1)}% (${fmt(r.counts[j])})`});
+dataTable($('c-ids'), idRows, [{h: 'Identifier', v: r => r.label}, {h: 'Source', n: 1, v: r => fmt(r.counts[0])},
+  {h: 'After enrichment', n: 1, v: r => fmt(r.counts[1])}, {h: 'Gain', n: 1, v: r => '+' + fmt(r.counts[1] - r.counts[0])}]);
+
+// ---- decades
+const yearOf = p => +(p.birth_year || p.bn_birth || p.viaf_birth || 0);
+const withYear = P.filter(p => yearOf(p) > 1000);
+$('decade-note').textContent = `Birth year from source, BN or VIAF. ${fmt(N - withYear.length)} of ${fmt(N)} persons have no known birth year and are not shown.`;
+const dec = {};
+withYear.forEach(p => { const d = Math.floor(yearOf(p) / 10) * 10; (dec[d] ||= [0, 0, 0])[GROUP[p.status]]++; });
+const ds = Object.keys(dec).map(Number), decRows = [];
+for (let d = Math.min(...ds); d <= Math.max(...ds); d += 10) decRows.push({label: d + 's', values: dec[d] || [0, 0, 0]});
+hbars($('c-decades'), decRows, GROUPS);
+dataTable($('c-decades'), decRows, [{h: 'Decade', v: r => r.label}, ...GROUPS.map((g, j) => ({h: g, n: 1, v: r => fmt(r.values[j])}))]);
+
+// ---- sources
+const srcRows = [
+  ['BN: matched', p => p.bn_status === 'matched'], ['BN: ambiguous', p => p.bn_status === 'ambiguous'],
+  ['BN: not found', p => p.bn_status === 'not found'], ['VIAF: cluster retrieved', p => p.viaf_status === 'ok'],
+  ['VIAF: id not resolvable', p => p.viaf_status && p.viaf_status !== 'ok'], ['VIAF: no id', p => !p.viaf_status],
+].map(([label, f]) => ({label, values: [P.filter(f).length]}));
+hbars($('c-sources'), srcRows, ['Persons'], {fmtV: v => `${fmt(v)} (${pct(v, N)})`});
+
+// ---- history
+const H = DATA.persons.history;
+if (H.length > 1) {
+  const hr = H.map(h => ({label: h.run, values: [100 * (h['with qid'] || 0) / h.persons], h}));
+  hbars($('c-history'), hr, ['With QID'], {max: 100, unit: '%', fmtV: (v, r) => `${v.toFixed(1)}% (${fmt(r.h['with qid'])} of ${fmt(r.h.persons)})`});
+} else {
+  $('c-history').innerHTML = '<p>One run recorded. The chart of QID coverage over runs appears from the second run.</p>';
+}
+const hcols = ['run', 'input', 'persons', 'with qid', 'qs new items', 'qs id statements', 'write-back rows', 'id conflicts', 'name candidates'];
+$('t-history').innerHTML = table(H, hcols.map(c => ({h: c, n: c !== 'run' && c !== 'input', v: r => r[c] ?? ''})));
+
+// ---- persons table
+STATUSES.forEach(s => { if (count(s)) $('f-status').insertAdjacentHTML('beforeend', `<option>${esc(s)}</option>`); });
+const pcols = [
+  {h: 'Name', v: p => p.name},
+  {h: 'Dates', v: p => [p.birth_year || p.bn_birth || p.viaf_birth, p.death_year || p.bn_death || p.viaf_death].join('–').replace(/^–$/, '')},
+  {h: 'Status', v: p => p.status},
+  {h: 'QID', html: 1, v: p => link('https://www.wikidata.org/wiki/' + p.qid_final, p.qid_final) +
+    (p.qid_by_id && p.qid_by_id !== p.qid_final ? ' <span class="meta">by id: ' + esc(p.qid_by_id) + '</span>' : '')},
+  {h: 'VIAF', html: 1, v: p => link('https://viaf.org/viaf/' + p.viaf, p.viaf)},
+  {h: 'BN', v: p => p.plwabn},
+  {h: 'BN occupation', v: p => p.bn_occupation},
+  {h: 'ELB record', html: 1, v: p => { const r = (p.record_ids || '').split('|')[0];
+    return link('https://literarybibliography.eu/pl/results/biblio/record/' + r, r); }},
+];
+function renderPersons() {
+  const s = $('f-status').value, q = $('f-name').value.trim().toLowerCase();
+  const rows = P.filter(p => (!s || p.status === s) && (!q || p.name.toLowerCase().includes(q)));
+  $('f-count').textContent = `${fmt(rows.length)} of ${fmt(N)}`;
+  $('t-persons').innerHTML = table(rows, pcols).replace(/^<table>|<\/table>$/g, '');
+}
+$('f-status').onchange = $('f-name').oninput = renderPersons;
+renderPersons();
+}
+
+function magazinesPart() {
+$('magazines').hidden = false;
+const M = DATA.magazines.magazines, C = DATA.magazines.candidates, H = DATA.magazines.history;
+const TOTAL = DATA.magazines.elb_total || M.length;
+const kind = m => {
+  if (m.verdict === 'ok') return 'correct';
+  if (m.verdict === 'title differs' || m.verdict === 'no label') return 'title differs';
+  if (m.verdict === 'redirected') return 'redirect';
+  if (m.verdict === 'wrong class: human') return 'person';
+  if (m.verdict === 'wrong class: place') return 'place';
+  if (/musical group|band/.test(m.classes)) return 'musical group';
+  if (/television|broadcast|radio|website|web portal/.test(m.classes)) return 'broadcaster or website';
+  if (m.verdict === 'wrong class: organization') return 'other organization';
+  return 'other';
+};
+const KINDS = ['place', 'person', 'musical group', 'broadcaster or website', 'other organization', 'other', 'redirect'];
+M.forEach(m => { m.kind = kind(m); });
+const bad = M.filter(m => KINDS.includes(m.kind)), ok = M.filter(m => m.kind === 'correct');
+const diff = M.filter(m => m.kind === 'title differs');
+const notChecked = Math.max(0, TOTAL - M.length);
+const badRec = bad.reduce((a, m) => a + m.records, 0), badRecKnown = bad.filter(m => m.records_known).length;
+if (DATA.magazines.note) $('m-note').textContent = DATA.magazines.note;
+$('m-meta').textContent = `Run: ${H.length ? H[H.length - 1].run : '–'} · ${fmt(TOTAL)} linked magazines in ELB`;
+const tiles = [
+  [fmt(TOTAL), 'linked magazines in ELB'],
+  [fmt(bad.length), `wrong links (${pct(bad.length, TOTAL)} of all)`],
+  [fmt(badRec), `ELB records citing a wrongly linked magazine (count known for ${fmt(badRecKnown)} of ${fmt(bad.length)})`],
+  [fmt(ok.length), 'checked and correct'],
+  [fmt(diff.length), 'periodical, title differs (to review)'],
+  [fmt(notChecked), 'not checked in this run'],
+  [fmt(new Set(C.map(c => c.qid)).size), 'wrong links with a candidate'],
+].filter(([v, l]) => v !== '0' || l.startsWith('wrong links ('));
+$('m-tiles').innerHTML = tiles.map(([v, l]) => `<div class="tile"><div class="v">${v}</div><div class="l">${esc(l)}</div></div>`).join('');
+
+const ov = [{label: 'Wrong', values: [bad.length]}, {label: 'Title differs', values: [diff.length]},
+  {label: 'Correct', values: [ok.length]}, {label: 'Not checked', values: [notChecked]}].filter(r => r.values[0]);
+hbars($('m-overview'), ov, ['Magazines'], {fmtV: v => `${fmt(v)} (${pct(v, TOTAL)})`});
+
+const kr = KINDS.map(k => { const s = bad.filter(m => m.kind === k);
+  return {label: k, values: [s.length], rec: s.reduce((a, m) => a + m.records, 0)}; }).filter(r => r.values[0]);
+hbars($('m-kind'), kr, ['Magazines'], {fmtV: (v, r) => `${fmt(v)} magazines · ${fmt(r.rec)} records`});
+dataTable($('m-kind'), kr, [{h: 'Linked item', v: r => r.label}, {h: 'Magazines', n: 1, v: r => fmt(r.values[0])},
+  {h: 'ELB records', n: 1, v: r => fmt(r.rec)}]);
+
+const best = {}, nc = {};
+C.forEach(c => { if (!best[c.qid]) best[c.qid] = c; nc[c.qid] = (nc[c.qid] || 0) + 1; });
+kr.forEach(r => $('m-f-kind').insertAdjacentHTML('beforeend', `<option>${esc(r.label)}</option>`));
+const wd = q => 'https://www.wikidata.org/wiki/' + q;
+const EXT = {lugar: 'place', persona: 'person', 'grupo musical': 'musical group'};
+const mcols = [
+  {h: 'Title in ELB', v: m => m.elb_title},
+  {h: 'Linked item', html: 1, v: m => link(wd(m.qid), m.qid) + ' ' + esc(m.wd_label) + '<br><span class="meta">' + esc(m.classes) + '</span>'},
+  {h: 'Is a', v: m => m.kind},
+  {h: 'Records', n: 1, v: m => m.records_known ? fmt(m.records) : '–'},
+  {h: 'Manual list', v: m => EXT[m.external_class] || m.external_class},
+  {h: 'Candidate', html: 1, v: m => { const c = best[m.qid]; return c ? link(wd(c.cand_qid), c.cand_qid) + ' ' + esc(c.cand_label) +
+    '<br><span class="meta">' + esc(c.cand_desc) + (nc[m.qid] > 1 ? ` · ${nc[m.qid]} candidates` : '') + '</span>' : ''; }},
+  {h: 'ELB card', html: 1, v: m => link('https://literarybibliography.eu/en/wiki/record/' + m.qid, 'open')},
+];
+function renderMagazines() {
+  const k = $('m-f-kind').value, q = $('m-f-name').value.trim().toLowerCase();
+  const rows = bad.filter(m => (!k || m.kind === k) && (!q || m.elb_title.toLowerCase().includes(q)))
+    .sort((a, b) => b.records - a.records);
+  $('m-f-count').textContent = `${fmt(rows.length)} of ${fmt(bad.length)}`;
+  $('m-table').innerHTML = table(rows, mcols).replace(/^<table>|<\/table>$/g, '');
+}
+$('m-f-kind').onchange = $('m-f-name').oninput = renderMagazines;
+renderMagazines();
+const hcols = ['run', 'magazines', 'records', 'records with wrong link', 'fix candidates', 'external list', 'external list not ok'];
+$('m-history').innerHTML = table(H, hcols.map(c => ({h: c, n: c !== 'run', v: r => r[c] ?? ''})));
+}
+
+if (DATA.persons) personsPart();
+if (DATA.magazines) magazinesPart();
+</script>
+</body>
+</html>
