@@ -137,7 +137,8 @@ select, input { font: inherit; padding: 4px 6px; background: var(--surface); col
 <div class="chart" id="m-kind"></div>
 
 <h2>Wrong links</h2>
-<p>Sorted by number of ELB records. Records: exact for the ELB list, approximate for entries from the manual list.
+<p>Sorted by number of ELB records. Records: exact for the ELB list, approximate for entries from the manual list,
+  &ldquo;–&rdquo; where unknown.
   Manual list: classification in <code>revistas_mal_enlazadas.csv</code>. Candidate: periodical found in Wikidata by title
   search; to be confirmed by a reviewer.</p>
 <div class="filters">
@@ -158,6 +159,7 @@ select, input { font: inherit; padding: 4px 6px; background: var(--surface); col
   <tr><td>wrong: person</td><td>Item is an instance of human (Q5).</td></tr>
   <tr><td>wrong: place</td><td>Item has coordinates (P625).</td></tr>
   <tr><td>wrong: musical group</td><td>Item is a musical group or band.</td></tr>
+  <tr><td>wrong: broadcaster or website</td><td>Item is a television or radio station, broadcaster or website. To be reviewed: ELB may cite broadcasts or web portals as sources.</td></tr>
   <tr><td>wrong: other organization</td><td>Item is an organization (P31/P279* Q43229), e.g. broadcaster, publisher.</td></tr>
   <tr><td>wrong: other</td><td>Any other class, e.g. book series; also items without P31 and deleted items.</td></tr>
   <tr><td>redirect</td><td>QID redirects to another item; ELB should store the target QID.</td></tr>
@@ -346,26 +348,27 @@ const kind = m => {
   if (m.verdict === 'wrong class: human') return 'person';
   if (m.verdict === 'wrong class: place') return 'place';
   if (/musical group|band/.test(m.classes)) return 'musical group';
+  if (/television|broadcast|radio|website|web portal/.test(m.classes)) return 'broadcaster or website';
   if (m.verdict === 'wrong class: organization') return 'other organization';
   return 'other';
 };
-const KINDS = ['place', 'person', 'musical group', 'other organization', 'other', 'redirect'];
+const KINDS = ['place', 'person', 'musical group', 'broadcaster or website', 'other organization', 'other', 'redirect'];
 M.forEach(m => { m.kind = kind(m); });
 const bad = M.filter(m => KINDS.includes(m.kind)), ok = M.filter(m => m.kind === 'correct');
 const diff = M.filter(m => m.kind === 'title differs');
 const notChecked = Math.max(0, TOTAL - M.length);
-const badRec = bad.reduce((a, m) => a + m.records, 0);
+const badRec = bad.reduce((a, m) => a + m.records, 0), badRecKnown = bad.filter(m => m.records_known).length;
 if (DATA.magazines.note) $('m-note').textContent = DATA.magazines.note;
 $('m-meta').textContent = `Run: ${H.length ? H[H.length - 1].run : '–'} · ${fmt(TOTAL)} linked magazines in ELB`;
 const tiles = [
   [fmt(TOTAL), 'linked magazines in ELB'],
   [fmt(bad.length), `wrong links (${pct(bad.length, TOTAL)} of all)`],
-  [fmt(badRec), 'ELB records citing a wrongly linked magazine'],
+  [fmt(badRec), `ELB records citing a wrongly linked magazine (count known for ${fmt(badRecKnown)} of ${fmt(bad.length)})`],
   [fmt(ok.length), 'checked and correct'],
   [fmt(diff.length), 'periodical, title differs (to review)'],
   [fmt(notChecked), 'not checked in this run'],
   [fmt(new Set(C.map(c => c.qid)).size), 'wrong links with a candidate'],
-].filter(([v, l]) => v !== '0' || !l.startsWith('periodical'));
+].filter(([v, l]) => v !== '0' || l.startsWith('wrong links ('));
 $('m-tiles').innerHTML = tiles.map(([v, l]) => `<div class="tile"><div class="v">${v}</div><div class="l">${esc(l)}</div></div>`).join('');
 
 const ov = [{label: 'Wrong', values: [bad.length]}, {label: 'Title differs', values: [diff.length]},
@@ -387,7 +390,7 @@ const mcols = [
   {h: 'Title in ELB', v: m => m.elb_title},
   {h: 'Linked item', html: 1, v: m => link(wd(m.qid), m.qid) + ' ' + esc(m.wd_label) + '<br><span class="meta">' + esc(m.classes) + '</span>'},
   {h: 'Is a', v: m => m.kind},
-  {h: 'Records', n: 1, v: m => fmt(m.records)},
+  {h: 'Records', n: 1, v: m => m.records_known ? fmt(m.records) : '–'},
   {h: 'Manual list', v: m => EXT[m.external_class] || m.external_class},
   {h: 'Candidate', html: 1, v: m => { const c = best[m.qid]; return c ? link(wd(c.cand_qid), c.cand_qid) + ' ' + esc(c.cand_label) +
     '<br><span class="meta">' + esc(c.cand_desc) + (nc[m.qid] > 1 ? ` · ${nc[m.qid]} candidates` : '') + '</span>' : ''; }},

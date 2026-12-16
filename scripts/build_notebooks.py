@@ -777,6 +777,8 @@ save('06_magazines_links.ipynb', [
 OUT.mkdir(exist_ok=True)
 LIMIT = None                         # e.g. 30 for a test run
 EXTERNAL = DATA / 'revistas_mal_enlazadas.csv'   # manual list of wrong links (';'-separated, Spanish headers); None to skip
+QID_LIST = DATA / 'instances.csv'    # all linked magazine QIDs (column 'revista' or 'qid', entity URI or QID); None to skip
+READ_ELB_LIST = True                 # False: no ELB list; record counts then come only from EXTERNAL
 ELB = 'https://literarybibliography.eu'
 DELAY = 0.5                          # seconds between ELB requests
 TODAY = time.strftime('%Y-%m-%d')
@@ -814,7 +816,7 @@ def boxes(html):
                'records': int(n.replace('.', '') or 0)}
 
 rows, page = [], 1
-while True:
+while READ_ELB_LIST:
     found = list(boxes(elb_html(f'/en/results/magazines/{page}/0/r/100/simplelist')))
     if not found:
         break
@@ -837,6 +839,14 @@ if EXTERNAL and Path(EXTERNAL).exists():
     mag = pd.concat([mag, ext[~ext.qid.isin(mag.qid)][['qid', 'elb_label', 'records', 'external_class']]], ignore_index=True).fillna('')
     print(len(ext), 'QIDs in the external list,', (mag.external_class != '').sum(), 'now in the table')
 mag['in_external_list'] = mag.external_class != ''
+mag['records_known'] = True
+if QID_LIST and Path(QID_LIST).exists():
+    ql = pd.read_csv(QID_LIST, dtype=str).fillna('')
+    ql = ql[[c for c in ['revista', 'qid'] if c in ql][0]].str.extract(r'(Q\d+)$', expand=False).dropna()
+    extra = pd.DataFrame({'qid': ql[~ql.isin(mag.qid)].unique()})
+    mag = pd.concat([mag, extra.assign(elb_label='', records=0, external_class='', in_external_list=False, records_known=False)],
+                    ignore_index=True).fillna('')
+    print(len(ql), 'QIDs in', Path(QID_LIST).name, '|', len(extra), 'added (record count unknown)')
 mag = mag.reset_index(drop=True)
 print(len(mag), 'magazines,', mag.records.sum(), 'records')'''),
     md('## 2. Catalogued titles from ELB records'),
@@ -891,7 +901,10 @@ mag.lang.value_counts()'''),
     return w.rename(columns={'item': 'qid'}).drop_duplicates('qid')
 
 mag = mag.merge(wd_info(mag.qid.unique()), on='qid', how='left').fillna('')
-mag['title_similarity'] = [round(similarity(t, l.split('|')), 2) for t, l in zip(mag.elb_title, mag.wd_labels)]'''),
+mag['title_checked'] = mag.elb_title != ''          # no title from ELB: only the class is checked
+mag['elb_title'] = mag.elb_title.where(mag.title_checked, mag.wd_label)
+mag['title_similarity'] = [round(similarity(t, l.split('|')), 2) if c else 1.0
+                           for t, l, c in zip(mag.elb_title, mag.wd_labels, mag.title_checked)]'''),
     md('## 4. Verdict'),
     code(r'''MATCH = 0.85    # title similarity threshold
 

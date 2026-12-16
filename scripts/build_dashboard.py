@@ -12,7 +12,7 @@ PERSON_COLS = ['elb_id', 'name', 'birth_year', 'death_year', 'status', 'qid', 'q
                'viaf', 'plwabn', 'nkc', 'isni', 'gnd', 'lc', 'bne', 'nukat', 'bn_status', 'bn_birth', 'bn_death',
                'bn_occupation', 'viaf_status', 'viaf_birth', 'viaf_death', 'record_ids']
 MAG_COLS = ['qid', 'elb_title', 'wd_label', 'classes', 'title_similarity', 'records', 'lang', 'verdict', 'VIAF', 'ISSN',
-            'Dialnet', 'n_viaf', 'n_issn', 'record_ids', 'external_class']
+            'Dialnet', 'n_viaf', 'n_issn', 'record_ids', 'external_class', 'records_known', 'title_checked']
 CAND_COLS = ['qid', 'cand_qid', 'cand_label', 'cand_desc', 'lang_match', 'title_similarity']
 
 
@@ -38,6 +38,8 @@ def build(root):
         for c in ['records', 'n_viaf', 'n_issn']:
             mag[c] = pd.to_numeric(mag[c], errors='coerce').fillna(0).astype(int)
         mag['record_id'] = mag.pop('record_ids').str.split('|').str[0]
+        for c in ['records_known', 'title_checked']:
+            mag[c] = mag[c] != 'False'   # absent column (older runs): True
         cand = table(m / 'magazine_fix_candidates.csv', CAND_COLS)
         cand['lang_match'] = cand.lang_match == 'True'
         data['magazines'] = {'magazines': records(mag), 'candidates': records(cand),
