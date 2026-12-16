@@ -486,14 +486,36 @@ async function api(path, opts) {
 const LS = 'elb-review-decisions';                       // full history: [{qid, action, ..., created_at}]
 const localHistory = () => JSON.parse(localStorage.getItem(LS) || '[]');
 const QIDRE = /^Q[1-9]\d*$/, LANGRE = /^[a-z]{2,3}(-[a-z]+)?$/, ISSNRE = /^\d{4}-\d{3}[\dX]$/;
+const FIELDS = ['new_qid', 'title', 'lang', 'issn', 'viaf', 'country', 'inception', 'source_url', 'dup_check', 'note', 'reviewer'];
+const QS = DATA.qs || {lang_qid: {}, desc: {}, country: {}};   // constants from backend/app.py
+const LANG_COUNTRY = {pl: 'Q36', cs: 'Q213', sk: 'Q214', es: 'Q29', fi: 'Q33'};   // form default only
+function quickstatements(d, today) {      // same output as backend/app.py quickstatements()
+  const ref = `\tS854\t"${d.source_url}"\tS813\t+${today}T00:00:00Z/11`, adj = QS.country[d.country] || '';
+  const out = ['CREATE', `LAST\tL${d.lang}\t"${d.title}"`];
+  if (d.lang !== 'en') out.push(`LAST\tLen\t"${d.title}"`);
+  if (QS.desc[d.lang] && d.lang !== 'en') out.push(`LAST\tD${d.lang}\t"${QS.desc[d.lang]}"`);
+  out.push(`LAST\tDen\t"${adj ? adj + ' periodical' : 'periodical'}"`);
+  out.push(`LAST\tP31\tQ1002697${ref}`, `LAST\tP1476\t${d.lang}:"${d.title}"${ref}`);
+  if (QS.lang_qid[d.lang]) out.push(`LAST\tP407\t${QS.lang_qid[d.lang]}${ref}`);
+  if (d.country) out.push(`LAST\tP495\t${d.country}${ref}`);
+  if (d.inception) out.push(`LAST\tP571\t+${d.inception}-00-00T00:00:00Z/9${ref}`);
+  if (d.issn) out.push(`LAST\tP236\t"${d.issn}"${ref}`);
+  if (d.viaf) out.push(`LAST\tP214\t"${d.viaf}"${ref}`);
+  return out;
+}
 function validate(d) {        // same rules as backend/app.py validate()
   const o = {};
-  ['action', 'new_qid', 'title', 'lang', 'issn', 'source_url', 'note', 'reviewer'].forEach(k => { o[k] = String(d[k] || '').trim(); });
+  ['action', ...FIELDS].forEach(k => { o[k] = String(d[k] || '').trim(); });
   if (!['relink', 'create', 'keep'].includes(o.action)) throw new Error('action must be relink, create or keep');
   if (!o.reviewer) throw new Error('reviewer is required');
   if (o.action === 'relink' && !QIDRE.test(o.new_qid)) throw new Error('relink needs new_qid like Q123');
   if (o.action === 'create' && (!o.title || o.title.length > 400 || /["\t]/.test(o.title))) throw new Error('create needs a title (no quotes or tabs, max 400 characters)');
   if (o.action === 'create' && !LANGRE.test(o.lang)) throw new Error('create needs lang, an ISO code like pl, cs, es, fi');
+  if (o.action === 'create' && !o.source_url) throw new Error('create needs source_url (reference for the new item)');
+  if (o.action === 'create' && !o.dup_check) throw new Error('create needs a duplicate check (dup_check: "none found" or the QIDs reviewed)');
+  if (o.viaf && !/^[1-9]\d{0,21}$/.test(o.viaf)) throw new Error('viaf must be the numeric VIAF id');
+  if (o.country && !QIDRE.test(o.country)) throw new Error('country must be a QID like Q36');
+  if (o.inception && !/^(1[5-9]\d\d|20\d\d)$/.test(o.inception)) throw new Error('inception must be a year like 1957');
   if (o.issn && !ISSNRE.test(o.issn)) throw new Error('issn must look like 1234-567X');
   if (o.source_url && !/^https?:\/\/[^\s"]+$/.test(o.source_url)) throw new Error('source_url must be an http(s) URL');
   if (o.action !== 'relink') o.new_qid = '';
@@ -510,6 +532,17 @@ const store = {
     const h = localHistory();
     h.push({qid, ...validate(body), created_at: isoNow()});
     localStorage.setItem(LS, JSON.stringify(h));
+  },
+  async dupes(title, lang, issn, viaf) {     // read-only, same checks as backend/app.py find_duplicates()
+    if (MODE === 'api') return api('duplicates?' + new URLSearchParams({title, lang, issn, viaf}));
+    const found = {};
+    for (const [p, v] of [['P236', issn], ['P214', viaf]]) if (v) {
+      const r = await (await fetch('https://www.wikidata.org/w/api.php?' + new URLSearchParams({action: 'query', list: 'search',
+        srsearch: `haswbstatement:${p}=${v}`, format: 'json', origin: '*'}))).json();
+      (r.query?.search || []).forEach(h => { found[h.title] ??= {qid: h.title, label: '', description: '', by: `${p} ${v}`}; });
+    }
+    if (title) (await this.search('', title, lang)).forEach(h => { found[h.qid] ??= {...h, by: 'title'}; });
+    return Object.values(found);
   },
   async search(qid, text, lang) {
     if (MODE === 'api') return api(`issues/${qid}/search?q=${encodeURIComponent(text)}`);
@@ -534,17 +567,14 @@ function download(name, text, type) {
 }
 function current() { return Object.values(DEC).filter(d => d.action); }
 const EXPORTS = {
-  'decisions.csv': () => toCsv(['qid', 'action', 'new_qid', 'title', 'lang', 'issn', 'source_url', 'note', 'reviewer', 'created_at'], localHistory()),
+  'decisions.csv': () => toCsv(['qid', 'action', ...FIELDS, 'created_at'], localHistory()),
   'link_fixes.csv': () => toCsv(['qid', 'action', 'new_qid', 'title', 'records', 'reviewer', 'decided_at', 'note'],
     current().filter(d => d.action !== 'keep').map(d => { const m = M.find(x => x.qid === d.qid) || {};
       return {...d, title: d.title || m.elb_title, records: m.records}; }).sort((a, b) => b.records - a.records)),
   'quickstatements.txt': () => {
     const today = new Date().toISOString().slice(0, 10), out = [];
-    current().filter(d => d.action === 'create').sort((a, b) => a.qid < b.qid ? -1 : 1).forEach(d => {
-      const ref = d.source_url ? `\tS854\t"${d.source_url}"\tS813\t+${today}T00:00:00Z/11` : '';
-      out.push('CREATE', `LAST\tL${d.lang}\t"${d.title}"`, `LAST\tP31\tQ1002697${ref}`, `LAST\tP1476\t${d.lang}:"${d.title}"${ref}`);
-      if (d.issn) out.push(`LAST\tP236\t"${d.issn}"${ref}`);
-    });
+    current().filter(d => d.action === 'create').sort((a, b) => a.qid < b.qid ? -1 : 1)
+      .forEach(d => out.push(...quickstatements(Object.fromEntries(FIELDS.map(k => [k, d[k] || ''])), today)));
     return out.length ? out.join('\n') + '\n' : '';
   },
 };
@@ -554,6 +584,7 @@ function openForm(qid) {
   const m = M.find(x => x.qid === qid), d = DEC[qid] || {}, c = nc[qid] === 1 ? best[qid] : null;   // prefill only an unambiguous candidate
   const tr = document.querySelector(`#m-table tr[data-qid="${qid}"]`);
   const action = d.action || (c ? 'relink' : 'create');
+  const lang0 = d.lang || (QS.lang_qid[m.lang] ? m.lang : 'pl'), country0 = d.country || LANG_COUNTRY[lang0] || '';
   const row = document.createElement('tr');
   row.className = 'form-row';
   row.innerHTML = `<td colspan="${tr.children.length}"><form class="dform" data-action="${action}">
@@ -563,9 +594,14 @@ function openForm(qid) {
       <button type="button" data-search>Search Wikidata</button><span class="meta">read-only search for periodicals</span></div>
     <ul class="for-relink" data-results></ul>
     <div class="row for-create"><label>Title<input type="text" name="title" size="34" value="${esc(m.elb_title)}"></label>
-      <label>Language<select name="lang">${['pl', 'cs', 'sk', 'es', 'fi', 'en', 'de'].map(l => `<option ${l === m.lang ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
-      <label>ISSN<input type="text" name="issn" size="10" pattern="[0-9]{4}-[0-9]{3}[0-9X]"></label></div>
-    <div class="row for-create"><label>Source URL<input type="text" name="source_url" size="60" placeholder="https://… (reference for the new item)"></label></div>
+      <label>Language<select name="lang">${Object.keys(QS.lang_qid).map(l => `<option ${l === lang0 ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+      <label>Country<select name="country"><option value="">–</option>${Object.entries(QS.country).map(([q, a]) =>
+        `<option value="${q}" ${q === country0 ? 'selected' : ''}>${esc(a)} (${q})</option>`).join('')}</select></label>
+      <label>Founded<input type="text" name="inception" size="5" placeholder="year" pattern="[0-9]{4}" value="${esc(d.inception || '')}"></label></div>
+    <div class="row for-create"><label>ISSN<input type="text" name="issn" size="10" pattern="[0-9]{4}-[0-9]{3}[0-9X]" value="${esc(d.issn || '')}"></label>
+      <label>VIAF<input type="text" name="viaf" size="14" pattern="[0-9]+" value="${esc(d.viaf || '')}"></label>
+      <label>Source URL<input type="text" name="source_url" size="48" placeholder="https://… (reference, required)" value="${esc(d.source_url || '')}"></label></div>
+    <div class="for-create" data-dups></div>
     <label>Note<textarea name="note"></textarea></label>
     <div class="row"><label>Reviewer<input type="text" name="reviewer" size="16" required value="${esc(localStorage.getItem('reviewer') || '')}"></label>
       <button type="submit" class="primary">Save decision</button><button type="button" data-cancel>Cancel</button><span class="msg"></span></div>
@@ -573,7 +609,11 @@ function openForm(qid) {
   </form></td>`;
   tr.after(row);
   const f = row.querySelector('form'), msg = f.querySelector('.msg');
-  f.onchange = e => { if (e.target.name === 'action') f.dataset.action = e.target.value; };
+  f.onchange = e => {
+    if (e.target.name === 'action') f.dataset.action = e.target.value;
+    if (e.target.name === 'lang' && !f.dataset.countryTouched) f.country.value = LANG_COUNTRY[f.lang.value] || '';
+    if (e.target.name === 'country') f.dataset.countryTouched = 1;
+  };
   f.querySelector('[data-cancel]').onclick = () => row.remove();
   f.querySelector('[data-search]').onclick = async () => {
     const ul = f.querySelector('[data-results]');
@@ -591,6 +631,26 @@ function openForm(qid) {
     localStorage.setItem('reviewer', body.reviewer);
     msg.className = 'msg meta'; msg.textContent = 'saving…';
     try {
+      if (body.action === 'create') {
+        validate({...body, dup_check: 'pending'});   // report missing fields before querying Wikidata
+        // duplicate check: runs again whenever title, language, ISSN or VIAF changed since the last check
+        const key = [body.title, body.lang, body.issn, body.viaf].join('|'), box = f.querySelector('[data-dups]');
+        if (f.dataset.checked !== key) {
+          msg.textContent = 'checking Wikidata for existing items…';
+          const hits = await store.dupes(body.title, body.lang, body.issn, body.viaf);
+          f.dataset.checked = key; f.dataset.hits = hits.map(h => h.qid).join(', ');
+          box.innerHTML = hits.length ? '<p class="err">Possible duplicates in Wikidata:</p><ul>' + hits.map(h =>
+            `<li>${link(wd(h.qid), h.qid)} ${esc(h.label)} <span class="meta">${esc(h.description)} · by ${esc(h.by)}</span>
+             <a href="#" data-use="${esc(h.qid)}">use this item (relink)</a></li>`).join('') +
+            '</ul><label><input type="checkbox" name="dup_ok"> None of these is the same periodical</label>'
+            : '<p class="meta">Duplicate check: no existing item found by title' + (body.issn ? ', ISSN' : '') + (body.viaf ? ', VIAF' : '') + '.</p>';
+          box.querySelectorAll('[data-use]').forEach(a => a.onclick = ev => { ev.preventDefault();
+            f.querySelector('[value=relink]').click(); f.dataset.action = 'relink'; f.new_qid.value = a.dataset.use; });
+          if (hits.length) { msg.textContent = 'review the possible duplicates, then save again'; return; }
+        }
+        if (f.dataset.hits && !f.dup_ok?.checked) { msg.className = 'msg err'; msg.textContent = 'confirm that none of the items found is this periodical'; return; }
+        body.dup_check = (f.dataset.hits ? 'reviewed: ' + f.dataset.hits : 'none found') + ' (' + isoNow().slice(0, 10) + ')';
+      }
       await store.save(qid, body);
       await loadDecisions();
       renderMagazines();

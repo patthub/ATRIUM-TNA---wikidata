@@ -47,6 +47,9 @@ def build(root):
                              'elb_source': records(table(src, ['qid', 'elb_titles', 'records', 'record_ids', 'source'])) if src.exists() else [],
                              'history': records(pd.read_csv(m / 'history.csv')),
                              **(json.loads((m / 'meta.json').read_text(encoding='utf-8')) if (m / 'meta.json').exists() else {})}
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'backend'))
+    import app   # QuickStatements constants, shared with the review form
+    data['qs'] = {'lang_qid': app.LANG_QID, 'desc': app.DESC, 'country': app.COUNTRY}
     assert data['persons'] or data['magazines'], f'no notebook output in {root}/persons or {root}/magazines'
     js = json.dumps(data, ensure_ascii=False).replace('</', '<\\/')
     tpl = (Path(__file__).resolve().parents[1] / 'dashboard' / 'template.html').read_text(encoding='utf-8')
