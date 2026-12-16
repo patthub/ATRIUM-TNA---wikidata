@@ -1,9 +1,10 @@
 """Review backend for wrongly linked ELB entities: validation results in, reviewer decisions, exports out.
 
-Nothing is written to ELB or Wikidata. Exports are files for a human to apply: a link-fix table (old QID -> new QID)
+Times are UTC. Nothing is written to ELB or Wikidata. Exports are files for a human to apply: a link-fix table (old QID -> new QID)
 and QuickStatements drafts for items to create.
 
     python backend/app.py import data/magazines      # load notebook 06 output (re-import keeps decisions)
+    python backend/app.py import-decisions decisions.csv   # merge decisions saved in browsers (dashboard export)
     python backend/app.py serve [--port 8000]        # JSON API on 127.0.0.1, dashboard at /
 
 API
@@ -101,13 +102,34 @@ def validate(d):
     return out
 
 
+def import_decisions(con, path):
+    """Append decisions exported by the dashboard (decisions.csv). Rows already present (same qid, action, reviewer,
+    created_at) are skipped, so the same file can be imported twice."""
+    n = 0
+    with Path(path).open(encoding='utf-8') as f:
+        for r in csv.DictReader(f):
+            d = validate(r)
+            ts = r.get('created_at') or time.strftime('%Y-%m-%dT%H:%M:%S', time.gmtime())
+            if not con.execute('SELECT 1 FROM entity WHERE qid = ?', (r['qid'],)).fetchone():
+                raise LookupError(r['qid'])
+            if con.execute('SELECT 1 FROM decision WHERE qid=? AND action=? AND reviewer=? AND created_at=?',
+                           (r['qid'], d['action'], d['reviewer'], ts)).fetchone():
+                continue
+            con.execute('INSERT INTO decision (qid, action, new_qid, title, lang, issn, source_url, note, reviewer, created_at) '
+                        'VALUES (?,?,?,?,?,?,?,?,?,?)', (r['qid'], d['action'], d['new_qid'], d['title'], d['lang'], d['issn'],
+                                                         d['source_url'], d['note'], d['reviewer'], ts))
+            n += 1
+    con.commit()
+    return n
+
+
 def decide(con, qid, payload):
     if not con.execute('SELECT 1 FROM entity WHERE qid = ?', (qid,)).fetchone():
         raise LookupError(qid)
     d = validate(payload)
     con.execute('INSERT INTO decision (qid, action, new_qid, title, lang, issn, source_url, note, reviewer, created_at) '
                 'VALUES (?,?,?,?,?,?,?,?,?,?)', (qid, d['action'], d['new_qid'], d['title'], d['lang'], d['issn'],
-                                                 d['source_url'], d['note'], d['reviewer'], time.strftime('%Y-%m-%dT%H:%M:%S')))
+                                                 d['source_url'], d['note'], d['reviewer'], time.strftime('%Y-%m-%dT%H:%M:%S', time.gmtime())))
     con.commit()
     return d
 
@@ -258,6 +280,9 @@ if __name__ == '__main__':
     if cmd == 'import':
         with connect() as con:
             print(import_dir(con, sys.argv[2] if len(sys.argv) > 2 else 'data/magazines'), 'entities imported into', DB)
+    elif cmd == 'import-decisions':
+        with connect() as con:
+            print(import_decisions(con, sys.argv[2]), 'decisions added to', DB)
     elif cmd == 'serve':
         serve(int(sys.argv[sys.argv.index('--port') + 1]) if '--port' in sys.argv else 8000)
     else:

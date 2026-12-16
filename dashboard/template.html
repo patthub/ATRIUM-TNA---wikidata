@@ -55,7 +55,22 @@ select, input { font: inherit; padding: 4px 6px; background: var(--surface); col
                 border: 1px solid var(--border); border-radius: 4px; }
 .scroll { max-height: 520px; overflow: auto; border: 1px solid var(--border); border-radius: 4px; }
 .scroll table { margin: 0; }
-.scroll th { position: sticky; top: 0; background: var(--surface); }
+.scroll th { position: sticky; top: 0; background: var(--surface); z-index: 1; }
+button { font: inherit; font-size: 12.5px; padding: 3px 10px; border: 1px solid var(--border); border-radius: 4px;
+         background: var(--surface-2); color: var(--text); cursor: pointer; }
+button.primary { background: var(--s1); border-color: var(--s1); color: #fff; }
+tr.form-row > td { background: var(--surface-2); }
+.dform { display: grid; gap: 8px; padding: 6px 2px; max-width: 760px; }
+.dform .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+.dform label { color: var(--text-2); font-size: 12.5px; }
+.dform input[type=text], .dform textarea, .dform select { margin-left: 4px; }
+.dform textarea { width: 100%; min-height: 38px; font: inherit; background: var(--surface); color: var(--text);
+                  border: 1px solid var(--border); border-radius: 4px; }
+.dform[data-action=keep] .for-relink, .dform[data-action=keep] .for-create,
+.dform[data-action=relink] .for-create, .dform[data-action=create] .for-relink { display: none; }
+.dform .err { color: #dc3c3d; }
+.dform ul { margin: 0; padding-left: 18px; }
+.decision { font-size: 12.5px; }
 </style>
 </head>
 <body>
@@ -140,12 +155,16 @@ select, input { font: inherit; padding: 4px 6px; background: var(--surface); col
 <p>Sorted by number of ELB records. Records: exact for the ELB list, approximate for entries from the manual list,
   &ldquo;–&rdquo; where unknown.
   Manual list: classification in <code>revistas_mal_enlazadas.csv</code>. Candidate: periodical found in Wikidata by title
-  search; to be confirmed by a reviewer.</p>
+  search; to be confirmed by a reviewer. Review: decisions (relink, create, keep) are stored by <code>backend/app.py</code> when
+  the page is served by it, otherwise in this browser; download <code>decisions.csv</code> to keep or share them.</p>
 <div class="filters">
   <label>Linked item <select id="m-f-kind"><option value="">all</option></select></label>
   <label>Title <input id="m-f-name" type="search" placeholder="substring"></label>
+  <label id="m-f-dec-l" hidden>Decision <select id="m-f-dec"><option value="">all</option><option value="none">undecided</option>
+    <option>relink</option><option>create</option><option>keep</option></select></label>
   <span class="meta" id="m-f-count"></span>
 </div>
+<p id="m-review" class="meta" hidden></p>
 <div class="scroll"><table id="m-table"></table></div>
 
 <h2>Run history</h2>
@@ -396,15 +415,161 @@ const mcols = [
     '<br><span class="meta">' + esc(c.cand_desc) + (nc[m.qid] > 1 ? ` · ${nc[m.qid]} candidates` : '') + '</span>' : ''; }},
   {h: 'ELB card', html: 1, v: m => link('https://literarybibliography.eu/en/wiki/record/' + m.qid, 'open')},
 ];
+// ---- review mode: only when the page is served by backend/app.py (relative api/ paths)
+const DEC = {};          // qid -> current decision {action, new_qid, reviewer, decided_at}
+let REVIEW = false;
+const decCol = {h: 'Decision', html: 1, v: m => { const d = DEC[m.qid];
+  const txt = !d || !d.action ? '<span class="meta">undecided</span>'
+    : esc(d.action) + (d.new_qid ? ' → ' + link(wd(d.new_qid), d.new_qid) : '') + `<br><span class="meta">${esc(d.reviewer)} · ${esc((d.decided_at || '').slice(0, 10))}</span>`;
+  return `<span class="decision">${txt}</span><br><button data-review="${esc(m.qid)}">Review</button>`; }};
 function renderMagazines() {
-  const k = $('m-f-kind').value, q = $('m-f-name').value.trim().toLowerCase();
-  const rows = bad.filter(m => (!k || m.kind === k) && (!q || m.elb_title.toLowerCase().includes(q)))
+  const k = $('m-f-kind').value, q = $('m-f-name').value.trim().toLowerCase(), dsel = $('m-f-dec').value;
+  const rows = bad.filter(m => (!k || m.kind === k) && (!q || m.elb_title.toLowerCase().includes(q)) &&
+      (!dsel || (dsel === 'none' ? !(DEC[m.qid] || {}).action : (DEC[m.qid] || {}).action === dsel)))
     .sort((a, b) => b.records - a.records);
+  const cols = REVIEW ? [...mcols, decCol] : mcols;
   $('m-f-count').textContent = `${fmt(rows.length)} of ${fmt(bad.length)}`;
-  $('m-table').innerHTML = table(rows, mcols).replace(/^<table>|<\/table>$/g, '');
+  $('m-table').innerHTML = '<tr>' + cols.map(c => `<th class="${c.n ? 'n' : ''}">${esc(c.h)}</th>`).join('') + '</tr>' +
+    rows.map(r => `<tr data-qid="${esc(r.qid)}">` + cols.map(c => `<td class="${c.n ? 'n' : ''}">${c.html ? c.v(r) : esc(c.v(r))}</td>`).join('') + '</tr>').join('');
+  if (REVIEW) {
+    const n = bad.filter(m => (DEC[m.qid] || {}).action).length;
+    $('m-review').innerHTML = `Review: ${fmt(n)} of ${fmt(bad.length)} wrong links decided. ` + (MODE === 'api'
+      ? 'Decisions are stored by the backend. Export: <a href="api/export/link_fixes.csv">link_fixes.csv</a> · <a href="api/export/quickstatements.txt">quickstatements.txt</a>'
+      : 'Decisions are stored in this browser only. Export: ' + Object.keys(EXPORTS).map(k => `<a href="#" data-export="${k}">${k}</a>`).join(' · ') +
+        ' (<code>decisions.csv</code> can be merged into the backend: <code>python backend/app.py import-decisions decisions.csv</code>)') +
+      '. QuickStatements is a draft; nothing is sent to Wikidata.';
+    $('m-review').querySelectorAll('[data-export]').forEach(a => a.onclick = e => { e.preventDefault();
+      download(a.dataset.export, EXPORTS[a.dataset.export](), a.dataset.export.endsWith('.csv') ? 'text/csv' : 'text/plain'); });
+  }
 }
-$('m-f-kind').onchange = $('m-f-name').oninput = renderMagazines;
+$('m-f-kind').onchange = $('m-f-name').oninput = $('m-f-dec').onchange = renderMagazines;
 renderMagazines();
+
+// Storage: backend API when served by backend/app.py, else this browser (localStorage) with file exports.
+let MODE = 'local';
+async function api(path, opts) {
+  const r = await fetch('api/' + path, opts);
+  const body = (r.headers.get('Content-Type') || '').includes('json') ? await r.json() : await r.text();
+  if (!r.ok) throw new Error(body.error || r.status);
+  return body;
+}
+const LS = 'elb-review-decisions';                       // full history: [{qid, action, ..., created_at}]
+const localHistory = () => JSON.parse(localStorage.getItem(LS) || '[]');
+const QIDRE = /^Q[1-9]\d*$/, LANGRE = /^[a-z]{2,3}(-[a-z]+)?$/, ISSNRE = /^\d{4}-\d{3}[\dX]$/;
+function validate(d) {        // same rules as backend/app.py validate()
+  const o = {};
+  ['action', 'new_qid', 'title', 'lang', 'issn', 'source_url', 'note', 'reviewer'].forEach(k => { o[k] = String(d[k] || '').trim(); });
+  if (!['relink', 'create', 'keep'].includes(o.action)) throw new Error('action must be relink, create or keep');
+  if (!o.reviewer) throw new Error('reviewer is required');
+  if (o.action === 'relink' && !QIDRE.test(o.new_qid)) throw new Error('relink needs new_qid like Q123');
+  if (o.action === 'create' && (!o.title || o.title.length > 400 || /["\t]/.test(o.title))) throw new Error('create needs a title (no quotes or tabs, max 400 characters)');
+  if (o.action === 'create' && !LANGRE.test(o.lang)) throw new Error('create needs lang, an ISO code like pl, cs, es, fi');
+  if (o.issn && !ISSNRE.test(o.issn)) throw new Error('issn must look like 1234-567X');
+  if (o.source_url && !/^https?:\/\/[^\s"]+$/.test(o.source_url)) throw new Error('source_url must be an http(s) URL');
+  if (o.action !== 'relink') o.new_qid = '';
+  return o;
+}
+const isoNow = () => new Date().toISOString().slice(0, 19);
+const store = {
+  async load() {
+    if (MODE === 'api') { for (const i of await api('issues')) DEC[i.qid] = i; return; }
+    for (const d of localHistory()) DEC[d.qid] = {...d, decided_at: d.created_at};
+  },
+  async save(qid, body) {
+    if (MODE === 'api') return api(`issues/${qid}/decision`, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
+    const h = localHistory();
+    h.push({qid, ...validate(body), created_at: isoNow()});
+    localStorage.setItem(LS, JSON.stringify(h));
+  },
+  async search(qid, text, lang) {
+    if (MODE === 'api') return api(`issues/${qid}/search?q=${encodeURIComponent(text)}`);
+    // read-only: wbsearchentities, then keep periodicals (same filter as the backend)
+    const u = 'https://www.wikidata.org/w/api.php?' + new URLSearchParams({action: 'wbsearchentities', search: text,
+      language: lang && lang !== 'mul' ? lang : 'en', uselang: 'en', type: 'item', limit: 7, format: 'json', origin: '*'});
+    const hits = (await (await fetch(u)).json()).search || [];
+    if (!hits.length) return [];
+    const q = `SELECT ?item WHERE { VALUES ?item { ${hits.map(h => 'wd:' + h.id).join(' ')} } FILTER EXISTS { VALUES ?k { wd:Q1002697 wd:Q41298 wd:Q11032 wd:Q737498 wd:Q5633421 } ?item wdt:P31/wdt:P279* ?k } }`;
+    const r = await (await fetch('https://query.wikidata.org/sparql?' + new URLSearchParams({query: q, format: 'json'}))).json();
+    const ok = new Set(r.results.bindings.map(b => b.item.value.split('/').pop()));
+    return hits.filter(h => ok.has(h.id)).map(h => ({qid: h.id, label: h.label || '', description: h.description || ''}));
+  },
+};
+// exports built in the browser (local mode); formats match backend/app.py
+const csvCell = v => /[",\n]/.test(String(v ?? '')) ? '"' + String(v).replace(/"/g, '""') + '"' : String(v ?? '');
+const toCsv = (cols, rows) => [cols.join(','), ...rows.map(r => cols.map(c => csvCell(r[c])).join(','))].join('\n') + '\n';
+function download(name, text, type) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([text], {type}));
+  a.download = name; a.click(); URL.revokeObjectURL(a.href);
+}
+function current() { return Object.values(DEC).filter(d => d.action); }
+const EXPORTS = {
+  'decisions.csv': () => toCsv(['qid', 'action', 'new_qid', 'title', 'lang', 'issn', 'source_url', 'note', 'reviewer', 'created_at'], localHistory()),
+  'link_fixes.csv': () => toCsv(['qid', 'action', 'new_qid', 'title', 'records', 'reviewer', 'decided_at', 'note'],
+    current().filter(d => d.action !== 'keep').map(d => { const m = bad.find(x => x.qid === d.qid) || {};
+      return {...d, title: d.title || m.elb_title, records: m.records}; }).sort((a, b) => b.records - a.records)),
+  'quickstatements.txt': () => {
+    const today = new Date().toISOString().slice(0, 10), out = [];
+    current().filter(d => d.action === 'create').sort((a, b) => a.qid < b.qid ? -1 : 1).forEach(d => {
+      const ref = d.source_url ? `\tS854\t"${d.source_url}"\tS813\t+${today}T00:00:00Z/11` : '';
+      out.push('CREATE', `LAST\tL${d.lang}\t"${d.title}"`, `LAST\tP31\tQ1002697${ref}`, `LAST\tP1476\t${d.lang}:"${d.title}"${ref}`);
+      if (d.issn) out.push(`LAST\tP236\t"${d.issn}"${ref}`);
+    });
+    return out.length ? out.join('\n') + '\n' : '';
+  },
+};
+async function loadDecisions() { await store.load(); }
+function openForm(qid) {
+  document.querySelectorAll('#m-table tr.form-row').forEach(tr => tr.remove());
+  const m = bad.find(x => x.qid === qid), d = DEC[qid] || {}, c = best[qid];
+  const tr = document.querySelector(`#m-table tr[data-qid="${qid}"]`);
+  const action = d.action || (c ? 'relink' : 'create');
+  const row = document.createElement('tr');
+  row.className = 'form-row';
+  row.innerHTML = `<td colspan="${tr.children.length}"><form class="dform" data-action="${action}">
+    <div class="row">${['relink', 'create', 'keep'].map(a => `<label><input type="radio" name="action" value="${a}" ${a === action ? 'checked' : ''}> ${
+      {relink: 'relink to another item', create: 'create a new periodical', keep: 'keep (link is correct)'}[a]}</label>`).join('')}</div>
+    <div class="row for-relink"><label>New QID<input type="text" name="new_qid" size="12" pattern="Q[1-9][0-9]*" value="${esc(d.new_qid || (c ? c.cand_qid : ''))}"></label>
+      <button type="button" data-search>Search Wikidata</button><span class="meta">read-only search for periodicals</span></div>
+    <ul class="for-relink" data-results></ul>
+    <div class="row for-create"><label>Title<input type="text" name="title" size="34" value="${esc(m.elb_title)}"></label>
+      <label>Language<select name="lang">${['pl', 'cs', 'sk', 'es', 'fi', 'en', 'de'].map(l => `<option ${l === m.lang ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+      <label>ISSN<input type="text" name="issn" size="10" pattern="[0-9]{4}-[0-9]{3}[0-9X]"></label></div>
+    <div class="row for-create"><label>Source URL<input type="text" name="source_url" size="60" placeholder="https://… (reference for the new item)"></label></div>
+    <label>Note<textarea name="note"></textarea></label>
+    <div class="row"><label>Reviewer<input type="text" name="reviewer" size="16" required value="${esc(localStorage.getItem('reviewer') || '')}"></label>
+      <button type="submit" class="primary">Save decision</button><button type="button" data-cancel>Cancel</button><span class="msg"></span></div>
+    ${d.action ? '<p class="meta">Saving adds a new decision; earlier decisions stay in the history.</p>' : ''}
+  </form></td>`;
+  tr.after(row);
+  const f = row.querySelector('form'), msg = f.querySelector('.msg');
+  f.onchange = e => { if (e.target.name === 'action') f.dataset.action = e.target.value; };
+  f.querySelector('[data-cancel]').onclick = () => row.remove();
+  f.querySelector('[data-search]').onclick = async () => {
+    const ul = f.querySelector('[data-results]');
+    ul.innerHTML = '<li class="meta">searching…</li>';
+    try {
+      const hits = await store.search(qid, f.title.value || m.elb_title, m.lang);
+      ul.innerHTML = hits.length ? hits.map(h => `<li><a href="#" data-pick="${esc(h.qid)}">${esc(h.qid)}</a> ${esc(h.label)} <span class="meta">${esc(h.description)}</span></li>`).join('')
+        : '<li class="meta">no periodical found</li>';
+      ul.querySelectorAll('[data-pick]').forEach(a => a.onclick = e => { e.preventDefault(); f.new_qid.value = a.dataset.pick; });
+    } catch (e) { ul.innerHTML = `<li class="err">${esc(e.message)}</li>`; }
+  };
+  f.onsubmit = async e => {
+    e.preventDefault();
+    const body = Object.fromEntries(new FormData(f));
+    localStorage.setItem('reviewer', body.reviewer);
+    msg.className = 'msg meta'; msg.textContent = 'saving…';
+    try {
+      await store.save(qid, body);
+      await loadDecisions();
+      renderMagazines();
+    } catch (err) { msg.className = 'msg err'; msg.textContent = err.message; }
+  };
+}
+$('m-table').onclick = e => { const b = e.target.closest('[data-review]'); if (b) openForm(b.dataset.review); };
+fetch('api/stats').then(r => { if (r.ok && (r.headers.get('Content-Type') || '').includes('json')) MODE = 'api'; }).catch(() => {})
+  .then(loadDecisions).then(() => { REVIEW = true; $('m-f-dec-l').hidden = false; $('m-review').hidden = false; renderMagazines(); });
 const hcols = ['run', 'magazines', 'records', 'records with wrong link', 'fix candidates', 'external list', 'external list not ok'];
 $('m-history').innerHTML = table(H, hcols.map(c => ({h: c, n: c !== 'run', v: r => r[c] ?? ''})));
 }
