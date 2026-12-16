@@ -11,9 +11,11 @@ API
     GET  /api/stats                         counts by verdict and by current decision
     GET  /api/issues?verdict=&action=&q=    entities whose verdict is not 'ok' (action=none: undecided)
     GET  /api/issues/{qid}                  entity, candidates, decision history
-    POST /api/issues/{qid}/decision         {"action": "relink"|"create"|"keep", "new_qid", "title", "lang",
-                                             "issn", "source_url", "note", "reviewer"}
+    POST /api/issues/{qid}/decision         {"action": "relink"|"create"|"keep", "new_qid", "title", "lang", "issn",
+                                             "viaf", "country", "inception", "source_url", "dup_check", "note", "reviewer"}
+                                            create needs source_url and dup_check (result of /api/duplicates)
     GET  /api/issues/{qid}/search?q=        read-only Wikidata search for periodicals (not called by import)
+    GET  /api/duplicates?title=&lang=&issn=&viaf=   read-only check for existing items before 'create'
     GET  /api/export/link_fixes.csv         current relink/create decisions
     GET  /api/export/quickstatements.txt    CREATE blocks for current 'create' decisions
 
@@ -32,6 +34,17 @@ ACTIONS = {'relink', 'create', 'keep'}
 QID = re.compile(r'Q[1-9]\d*')
 LANG = re.compile(r'[a-z]{2,3}(-[a-z]+)?')
 ISSN = re.compile(r'\d{4}-\d{3}[\dX]')
+FIELDS = ['new_qid', 'title', 'lang', 'issn', 'viaf', 'country', 'inception', 'source_url', 'dup_check', 'note', 'reviewer']
+# QuickStatements values for new periodicals: language of work (P407), description word per label language,
+# country of origin (P495) with the English adjective for the English description
+LANG_QID = {'pl': 'Q809', 'cs': 'Q9056', 'sk': 'Q9058', 'es': 'Q1321', 'ca': 'Q7026', 'eu': 'Q8752', 'gl': 'Q9307',
+            'fi': 'Q1412', 'sv': 'Q9027', 'en': 'Q1860', 'de': 'Q188', 'fr': 'Q150', 'uk': 'Q8798', 'ru': 'Q7737'}
+DESC = {'pl': 'czasopismo', 'cs': 'časopis', 'sk': 'časopis', 'es': 'revista', 'ca': 'revista', 'gl': 'revista',
+        'eu': 'aldizkaria', 'fi': 'aikakauslehti', 'sv': 'tidskrift', 'de': 'Zeitschrift', 'fr': 'périodique',
+        'uk': 'часопис', 'ru': 'журнал', 'en': 'periodical'}
+COUNTRY = {'Q36': 'Polish', 'Q213': 'Czech', 'Q33946': 'Czechoslovak', 'Q214': 'Slovak', 'Q29': 'Spanish', 'Q33': 'Finnish',
+           'Q34': 'Swedish', 'Q183': 'German', 'Q142': 'French', 'Q212': 'Ukrainian', 'Q159': 'Russian', 'Q145': 'British',
+           'Q30': 'American', 'Q40': 'Austrian', 'Q28': 'Hungarian', 'Q37': 'Lithuanian', 'Q184': 'Belarusian'}
 
 SCHEMA = '''
 CREATE TABLE IF NOT EXISTS entity (
@@ -42,7 +55,8 @@ CREATE TABLE IF NOT EXISTS candidate (
   PRIMARY KEY (qid, cand_qid));
 CREATE TABLE IF NOT EXISTS decision (
   id INTEGER PRIMARY KEY AUTOINCREMENT, qid TEXT NOT NULL REFERENCES entity(qid), action TEXT NOT NULL,
-  new_qid TEXT, title TEXT, lang TEXT, issn TEXT, source_url TEXT, note TEXT, reviewer TEXT NOT NULL, created_at TEXT NOT NULL);
+  new_qid TEXT, title TEXT, lang TEXT, issn TEXT, source_url TEXT, note TEXT, reviewer TEXT NOT NULL, created_at TEXT NOT NULL,
+  viaf TEXT, country TEXT, inception TEXT, dup_check TEXT);
 CREATE VIEW IF NOT EXISTS current_decision AS
   SELECT d.* FROM decision d WHERE d.id = (SELECT MAX(id) FROM decision WHERE qid = d.qid);
 '''
@@ -52,6 +66,10 @@ def connect(path=None):
     con = sqlite3.connect(path or DB)
     con.row_factory = sqlite3.Row
     con.executescript(SCHEMA)
+    have = {r[1] for r in con.execute('PRAGMA table_info(decision)')}
+    for c in ['viaf', 'country', 'inception', 'dup_check']:      # databases created before these fields
+        if c not in have:
+            con.execute(f'ALTER TABLE decision ADD COLUMN {c} TEXT')
     return con
 
 
@@ -84,7 +102,7 @@ def validate(d):
         raise ValueError(f'action must be one of {sorted(ACTIONS)}')
     if not str(d.get('reviewer', '')).strip():
         raise ValueError('reviewer is required')
-    out = {k: str(d.get(k) or '').strip() for k in ['new_qid', 'title', 'lang', 'issn', 'source_url', 'note', 'reviewer']}
+    out = {k: str(d.get(k) or '').strip() for k in FIELDS}
     out['action'] = a
     if a == 'relink' and not QID.fullmatch(out['new_qid']):
         raise ValueError('relink needs new_qid like Q123')
@@ -93,6 +111,16 @@ def validate(d):
             raise ValueError('create needs a title (no quotes or tabs, max 400 characters)')
         if not LANG.fullmatch(out['lang']):
             raise ValueError('create needs lang, an ISO code like pl, cs, es, fi')
+        if not out['source_url']:
+            raise ValueError('create needs source_url (reference for the new item)')
+        if not out['dup_check']:
+            raise ValueError('create needs a duplicate check (dup_check: "none found" or the QIDs reviewed)')
+    if out['viaf'] and not re.fullmatch(r'[1-9]\d{0,21}', out['viaf']):
+        raise ValueError('viaf must be the numeric VIAF id')
+    if out['country'] and not QID.fullmatch(out['country']):
+        raise ValueError('country must be a QID like Q36')
+    if out['inception'] and not re.fullmatch(r'1[5-9]\d\d|20\d\d', out['inception']):
+        raise ValueError('inception must be a year like 1957')
     if out['issn'] and not ISSN.fullmatch(out['issn']):
         raise ValueError('issn must look like 1234-567X')
     if out['source_url'] and not re.fullmatch(r'https?://[^\s"]+', out['source_url']):
@@ -100,6 +128,12 @@ def validate(d):
     if a != 'relink':
         out['new_qid'] = ''
     return out
+
+
+def insert_decision(con, qid, d, ts):
+    cols = ['qid', 'action', *FIELDS, 'created_at']
+    con.execute(f'INSERT INTO decision ({", ".join(cols)}) VALUES ({", ".join("?" * len(cols))})',
+                [qid, d['action'], *(d[k] for k in FIELDS), ts])
 
 
 def import_decisions(con, path):
@@ -115,9 +149,7 @@ def import_decisions(con, path):
             if con.execute('SELECT 1 FROM decision WHERE qid=? AND action=? AND reviewer=? AND created_at=?',
                            (r['qid'], d['action'], d['reviewer'], ts)).fetchone():
                 continue
-            con.execute('INSERT INTO decision (qid, action, new_qid, title, lang, issn, source_url, note, reviewer, created_at) '
-                        'VALUES (?,?,?,?,?,?,?,?,?,?)', (r['qid'], d['action'], d['new_qid'], d['title'], d['lang'], d['issn'],
-                                                         d['source_url'], d['note'], d['reviewer'], ts))
+            insert_decision(con, r['qid'], d, ts)
             n += 1
     con.commit()
     return n
@@ -127,9 +159,7 @@ def decide(con, qid, payload):
     if not con.execute('SELECT 1 FROM entity WHERE qid = ?', (qid,)).fetchone():
         raise LookupError(qid)
     d = validate(payload)
-    con.execute('INSERT INTO decision (qid, action, new_qid, title, lang, issn, source_url, note, reviewer, created_at) '
-                'VALUES (?,?,?,?,?,?,?,?,?,?)', (qid, d['action'], d['new_qid'], d['title'], d['lang'], d['issn'],
-                                                 d['source_url'], d['note'], d['reviewer'], time.strftime('%Y-%m-%dT%H:%M:%S', time.gmtime())))
+    insert_decision(con, qid, d, time.strftime('%Y-%m-%dT%H:%M:%S', time.gmtime()))
     con.commit()
     return d
 
@@ -178,17 +208,54 @@ def export_link_fixes(con):
     return out.getvalue()
 
 
+def quickstatements(d, today):
+    """One CREATE block for a 'create' decision (dict with the FIELDS). Every statement carries the reference."""
+    lang, title = d['lang'], d['title']
+    ref = f'\tS854\t"{d["source_url"]}"\tS813\t+{today}T00:00:00Z/11'
+    adj = COUNTRY.get(d['country'], '')
+    out = ['CREATE', f'LAST\tL{lang}\t"{title}"']
+    if lang != 'en':
+        out.append(f'LAST\tLen\t"{title}"')
+    if lang in DESC and lang != 'en':
+        out.append(f'LAST\tD{lang}\t"{DESC[lang]}"')
+    out.append(f'LAST\tDen\t"{(adj + " periodical") if adj else "periodical"}"')
+    out += [f'LAST\tP31\tQ1002697{ref}', f'LAST\tP1476\t{lang}:"{title}"{ref}']
+    if lang in LANG_QID:
+        out.append(f'LAST\tP407\t{LANG_QID[lang]}{ref}')
+    if d['country']:
+        out.append(f'LAST\tP495\t{d["country"]}{ref}')
+    if d['inception']:
+        out.append(f'LAST\tP571\t+{d["inception"]}-00-00T00:00:00Z/9{ref}')
+    if d['issn']:
+        out.append(f'LAST\tP236\t"{d["issn"]}"{ref}')
+    if d['viaf']:
+        out.append(f'LAST\tP214\t"{d["viaf"]}"{ref}')
+    return out
+
+
 def export_quickstatements(con, today=None):
     """CREATE blocks for current 'create' decisions. Draft only: review, then run with QuickStatements."""
     today = today or time.strftime('%Y-%m-%d')
     lines = []
     for r in con.execute("SELECT * FROM current_decision WHERE action = 'create' ORDER BY qid"):
-        ref = f'\tS854\t"{r["source_url"]}"\tS813\t+{today}T00:00:00Z/11' if r['source_url'] else ''
-        lines += ['CREATE', f'LAST\tL{r["lang"]}\t"{r["title"]}"', f'LAST\tP31\tQ1002697{ref}',
-                  f'LAST\tP1476\t{r["lang"]}:"{r["title"]}"{ref}']
-        if r['issn']:
-            lines.append(f'LAST\tP236\t"{r["issn"]}"{ref}')
+        lines += quickstatements({k: r[k] or '' for k in FIELDS}, today)
     return '\n'.join(lines) + ('\n' if lines else '')
+
+
+def find_duplicates(title, lang='en', issn='', viaf=''):
+    """Read-only: existing items with the ISSN or VIAF id, and periodicals with the title. [{qid, label, description, by}]"""
+    import requests
+    found = {}
+    for prop, val in [('P236', issn), ('P214', viaf)]:
+        if val:
+            r = requests.get('https://www.wikidata.org/w/api.php', headers=UA, timeout=60, params={
+                'action': 'query', 'list': 'search', 'srsearch': f'haswbstatement:{prop}={val}', 'format': 'json'})
+            r.raise_for_status()
+            for h in r.json().get('query', {}).get('search', []):
+                found.setdefault(h['title'], {'qid': h['title'], 'label': '', 'description': '', 'by': f'{prop} {val}'})
+    for h in search_wikidata(title, lang) if title else []:
+        found.setdefault(h['qid'], {**h, 'by': 'title'})
+    return list(found.values())
 
 
 def search_wikidata(text, lang='en', limit=7):
@@ -212,6 +279,7 @@ def search_wikidata(text, lang='en', limit=7):
 class Handler(BaseHTTPRequestHandler):
     db = None          # set by serve()
     search = staticmethod(search_wikidata)
+    duplicates = staticmethod(find_duplicates)
 
     def send(self, code, body, ctype='application/json; charset=utf-8'):
         data = body if isinstance(body, bytes) else (body if isinstance(body, str) else json.dumps(body, ensure_ascii=False)).encode()
@@ -249,6 +317,8 @@ class Handler(BaseHTTPRequestHandler):
                     e = detail(con, p[1])['entity']
                     text = args.get('q') or e['title'] or e['wd_label']
                     return self.send(200, self.search(text, args.get('lang') or (e['lang'] if e['lang'] not in ('', 'mul') else 'en')))
+            if method == 'GET' and p == ['duplicates']:
+                return self.send(200, self.duplicates(args.get('title', ''), args.get('lang') or 'en', args.get('issn', ''), args.get('viaf', '')))
             if method == 'GET' and p == ['export', 'link_fixes.csv']:
                 return self.send(200, export_link_fixes(con), 'text/csv; charset=utf-8')
             if method == 'GET' and p == ['export', 'quickstatements.txt']:
