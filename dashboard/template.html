@@ -152,12 +152,16 @@ tr.form-row > td { background: var(--surface-2); }
 <div class="chart" id="m-kind"></div>
 
 <h2>Wrong links</h2>
-<p>Sorted by number of ELB records where known, then by kind of linked item and label. Candidate (when computed):
-  periodical found in Wikidata by title search, to be confirmed by a reviewer. Review: decisions (relink, create, keep) are stored by <code>backend/app.py</code> when
+<p>Sorted by number of ELB records where known, then by kind of linked item and label. Candidate: periodical with the
+  same title, from Polish Wikipedia (<code>Kategoria:Czasopisma w języku polskim</code>, matched on the English or Polish label
+  of the linked item) or from the Wikidata title search of notebook 06; to be confirmed by a reviewer.
+  An unambiguous candidate is filled in as the new QID in the review form. Review: decisions (relink, create, keep) are stored by <code>backend/app.py</code> when
   the page is served by it, otherwise in this browser; download <code>decisions.csv</code> to keep or share them.</p>
 <div class="filters">
   <label>Linked item <select id="m-f-kind"><option value="">all</option></select></label>
   <label>Title <input id="m-f-name" type="search" placeholder="substring"></label>
+  <label>Candidate <select id="m-f-cand"><option value="">all</option><option value="1">with candidate</option>
+    <option value="0">without candidate</option></select></label>
   <label id="m-f-dec-l" hidden>Decision <select id="m-f-dec"><option value="">all</option><option value="none">undecided</option>
     <option>relink</option><option>create</option><option>keep</option></select></label>
   <span class="meta" id="m-f-count"></span>
@@ -403,13 +407,16 @@ const best = {}, nc = {};
 C.forEach(c => { if (!best[c.qid]) best[c.qid] = c; nc[c.qid] = (nc[c.qid] || 0) + 1; });
 kr.forEach(r => $('m-f-kind').insertAdjacentHTML('beforeend', `<option>${esc(r.label)}</option>`));
 const wd = q => 'https://www.wikidata.org/wiki/' + q;
+const PLW = 'Polish Wikipedia: ';
 const mcols = [
   ...(M.some(m => m.title_checked) ? [{h: 'Title in ELB', v: m => m.elb_title}] : []),   // else it equals the Wikidata label
   {h: 'Linked item', html: 1, v: m => link(wd(m.qid), m.qid) + ' ' + esc(m.wd_label) + '<br><span class="meta">' + esc(m.classes) + '</span>'},
   {h: 'Is a', v: m => m.kind},
   ...(HASREC ? [{h: 'Records', n: 1, v: m => m.records_known ? fmt(m.records) : '–'}] : []),
-  ...(HASCAND ? [{h: 'Candidate', html: 1, v: m => { const c = best[m.qid]; return c ? link(wd(c.cand_qid), c.cand_qid) + ' ' + esc(c.cand_label) +
-    '<br><span class="meta">' + esc(c.cand_desc) + (nc[m.qid] > 1 ? ` · ${nc[m.qid]} candidates` : '') + '</span>' : ''; }}] : []),
+  ...(HASCAND ? [{h: 'Candidate', html: 1, v: m => C.filter(c => c.qid === m.qid).map(c => link(wd(c.cand_qid), c.cand_qid) + ' ' +
+    esc(c.cand_label) + '<br><span class="meta">' + (c.cand_desc.startsWith(PLW)
+      ? 'Polish Wikipedia: ' + link('https://pl.wikipedia.org/wiki/' + encodeURIComponent(c.cand_desc.slice(PLW.length).replace(/ /g, '_')), c.cand_desc.slice(PLW.length))
+      : esc(c.cand_desc)) + '</span>').join('<br>') + (nc[m.qid] > 1 ? `<br><span class="meta">${nc[m.qid]} candidates: choose one</span>` : '')}] : []),
   {h: 'ELB card', html: 1, v: m => link('https://literarybibliography.eu/en/wiki/record/' + m.qid, 'open')},
 ];
 // ---- review mode: only when the page is served by backend/app.py (relative api/ paths)
@@ -422,6 +429,7 @@ const decCol = {h: 'Decision', html: 1, v: m => { const d = DEC[m.qid];
 function renderMagazines() {
   const k = $('m-f-kind').value, q = $('m-f-name').value.trim().toLowerCase(), dsel = $('m-f-dec').value;
   const rows = bad.filter(m => (!k || m.kind === k) && (!q || (m.elb_title + ' ' + m.wd_label).toLowerCase().includes(q)) &&
+      (!$('m-f-cand').value || String(+!!nc[m.qid]) === $('m-f-cand').value) &&
       (!dsel || (dsel === 'none' ? !(DEC[m.qid] || {}).action : (DEC[m.qid] || {}).action === dsel)))
     .sort((a, b) => b.records - a.records || KINDS.indexOf(a.kind) - KINDS.indexOf(b.kind) || (a.wd_label || a.qid).localeCompare(b.wd_label || b.qid));
   const cols = REVIEW ? [...mcols, decCol] : mcols;
@@ -439,7 +447,7 @@ function renderMagazines() {
       download(a.dataset.export, EXPORTS[a.dataset.export](), a.dataset.export.endsWith('.csv') ? 'text/csv' : 'text/plain'); });
   }
 }
-$('m-f-kind').onchange = $('m-f-name').oninput = $('m-f-dec').onchange = renderMagazines;
+$('m-f-kind').onchange = $('m-f-name').oninput = $('m-f-dec').onchange = $('m-f-cand').onchange = renderMagazines;
 renderMagazines();
 
 // Storage: backend API when served by backend/app.py, else this browser (localStorage) with file exports.
@@ -518,7 +526,7 @@ const EXPORTS = {
 async function loadDecisions() { await store.load(); }
 function openForm(qid) {
   document.querySelectorAll('#m-table tr.form-row').forEach(tr => tr.remove());
-  const m = bad.find(x => x.qid === qid), d = DEC[qid] || {}, c = best[qid];
+  const m = bad.find(x => x.qid === qid), d = DEC[qid] || {}, c = nc[qid] === 1 ? best[qid] : null;   // prefill only an unambiguous candidate
   const tr = document.querySelector(`#m-table tr[data-qid="${qid}"]`);
   const action = d.action || (c ? 'relink' : 'create');
   const row = document.createElement('tr');
