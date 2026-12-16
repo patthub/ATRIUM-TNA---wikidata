@@ -106,18 +106,14 @@ with tempfile.TemporaryDirectory() as d:
     pages = [page, '']
     resp = mock.Mock(raise_for_status=lambda: None)
     type(resp).text = mock.PropertyMock(side_effect=lambda: pages.pop(0))
-    (Path(d) / 'data/revistas_mal_enlazadas.csv').write_text(
-        '\ufeffQ actual;Nombre en Wikidata;Es en realidad;Registros en ELB (aprox.)\r\nQ20;Panorama;lugar;5800\r\nQ99;Gone;lugar;7\r\n',
-        encoding='utf-8')
     (Path(d) / 'data/instances.csv').write_text('revista,revistaLabel,instancias\n'
         'http://www.wikidata.org/entity/Q30,Venkov,newspaper\nhttp://www.wikidata.org/entity/Q50,Q50,\n')
     with mock.patch('requests.get', return_value=resp):
         g = run('06_magazines_links.ipynb')
     assert dict(zip(g['mag'].qid, g['mag'].verdict)) == {'Q10': 'title differs', 'Q20': 'wrong class: place', 'Q30': 'ok',
-                                                         'Q99': 'deleted or empty', 'Q50': 'deleted or empty'}
-    assert g['mag'].records.tolist() == [1234] * 3 + [7, 0] and g['mag'].n_viaf.tolist() == [2, 0, 0, 0, 0]
-    assert g['mag'].external_class.tolist() == ['', 'lugar', '', 'lugar', '']
-    assert g['mag'].records_known.tolist() == [True] * 4 + [False] and g['mag'].title_checked.tolist() == [True] * 4 + [False]
+                                                         'Q50': 'deleted or empty'}
+    assert g['mag'].records.tolist() == [1234] * 3 + [0] and g['mag'].n_viaf.tolist() == [2, 0, 0, 0]
+    assert g['mag'].records_known.tolist() == [True] * 3 + [False] and g['mag'].title_checked.tolist() == [True] * 3 + [False]
     c = pd.read_csv(Path(d) / 'data/magazines/magazine_fix_candidates.csv', dtype=str)
     assert c[['qid', 'cand_qid', 'lang_match']].values.tolist() == [['Q10', 'Q11', 'True']]
     assert 'LAST\tLpl\t"Panorama"' in (Path(d) / 'data/magazines/qs_create_magazines.txt').read_text()

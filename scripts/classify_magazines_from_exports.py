@@ -1,7 +1,7 @@
 """Interim magazine check from Wikidata Query Service exports, without the full notebook 06 run.
 
-Inputs (data/): instances.csv (revista, revistaLabel, instancias), viaf-issn.csv (revista, revistaLabel, VIAF, ISSN),
-revistas_mal_enlazadas.csv (manual list of wrong links), elb_magazines_page1_2026-12-16.html (ELB list page 1, record counts).
+Input: data/instances.csv (revista, revistaLabel, instancias), a Wikidata Query Service export of the classes (P31)
+of every Wikidata item linked as a magazine in ELB. Record counts are not part of it.
 Output: data/magazines/ in the format scripts/build_dashboard.py reads.
 
 ponytail: classification by class *label* keywords only; notebook 06 checks the P279* hierarchy, labels and redirects.
@@ -34,39 +34,24 @@ def verdict(qid, classes):
 
 def main():
     i = pd.read_csv(D / 'instances.csv', dtype=str).fillna('')
-    v = pd.read_csv(D / 'viaf-issn.csv', dtype=str).fillna('')
-    for d in (i, v): d['qid'] = d.revista.str.rsplit('/', n=1).str[-1]
-    m = i.merge(v[['qid', 'VIAF', 'ISSN']], on='qid').rename(columns={'instancias': 'classes', 'revistaLabel': 'wd_label'})
-    m['wd_label'] = m.wd_label.where(m.wd_label != m.qid, '')
-    for c in ['VIAF', 'ISSN']:
-        m[c] = m[c].str.replace(', ', '|')
-        m['n_' + c.lower()] = m[c].map(lambda x: len(x.split('|')) if x else 0)
+    i['qid'] = i.revista.str.rsplit('/', n=1).str[-1]
+    m = i.drop_duplicates('qid').rename(columns={'instancias': 'classes', 'revistaLabel': 'wd_label'})
+    m['wd_label'] = m.wd_label.where(m.wd_label != m.qid, '')    # WDQS returns the QID when there is no label
     m['verdict'] = [verdict(q, c) for q, c in zip(m.qid, m.classes)]
-
-    html = (D / 'elb_magazines_page1_2026-12-16.html').read_text(encoding='utf-8')
-    rec = {q: int(n.replace('.', '')) for q, n in re.findall(r'id="magazines_(Q\d+)".*?title="([\d.]+) as source magazine"', html, re.S)}
-    ext = pd.read_csv(D / 'revistas_mal_enlazadas.csv', sep=';', encoding='utf-8-sig', dtype=str).fillna('')
-    ext_rec = dict(zip(ext['Q actual'], pd.to_numeric(ext['Registros en ELB (aprox.)'], errors='coerce').fillna(0).astype(int)))
-    m['records'] = [rec.get(q, ext_rec.get(q, 0)) for q in m.qid]
-    m['records_known'] = m.qid.isin(rec) | m.qid.isin(ext_rec)
-    m['external_class'] = m.qid.map(dict(zip(ext['Q actual'], ext['Es en realidad']))).fillna('')
-    m = m.assign(elb_title=m.wd_label, title_checked=False, title_similarity='', lang='mul', record_ids='', Dialnet='')
+    m = m.assign(elb_title=m.wd_label, records=0, records_known=False, title_checked=False, title_similarity='', lang='mul',
+                 record_ids='', VIAF='', ISSN='', Dialnet='')
 
     OUT.mkdir(exist_ok=True)
     m.to_csv(OUT / 'magazines_evaluated.csv', index=False)
     pd.DataFrame(columns=['qid', 'cand_qid', 'cand_label', 'cand_desc', 'lang_match', 'title_similarity']).to_csv(
         OUT / 'magazine_fix_candidates.csv', index=False)
     bad = m[m.verdict != 'ok']
-    pd.DataFrame([{'run': time.strftime('%Y-%m-%d %H:%M'), 'magazines': len(m), 'records': int(m.records.sum()),
-                   'records with wrong link': int(bad.records.sum()), 'fix candidates': 0,
-                   'external list': int((m.external_class != '').sum()),
-                   'external list not ok': int(((m.external_class != '') & (m.verdict != 'ok')).sum())}]).to_csv(OUT / 'history.csv', index=False)
+    pd.DataFrame([{'run': time.strftime('%Y-%m-%d %H:%M'), 'input': 'instances.csv', 'magazines': len(m),
+                   'wrong links': len(bad), 'correct': len(m) - len(bad)}]).to_csv(OUT / 'history.csv', index=False)
     (OUT / 'meta.json').write_text(json.dumps({'elb_total': len(m), 'note': (
-        f'Interim state ({time.strftime("%Y-%m-%d")}): all {len(m)} linked magazines, classified by the class (P31) labels of the '
-        'linked Wikidata items (instances.csv, viaf-issn.csv: Wikidata Query Service exports). The full check of notebook 06 '
-        '(class hierarchy, labels, redirects, repair candidates) has not been run on all magazines yet. Record counts: exact for '
-        'the 100 largest magazines (ELB list, page 1), approximate for the manual list of wrong links (revistas_mal_enlazadas.csv), '
-        'unknown otherwise.')}, ensure_ascii=False), encoding='utf-8')
+        f'Source: instances.csv ({time.strftime("%Y-%m-%d")}), the classes (P31) of all {len(m)} Wikidata items linked as '
+        'magazines in ELB. Classification by class label; the full check of notebook 06 (class hierarchy, titles, repair '
+        'candidates) has not been run on all magazines. Record counts are not part of the input.')}, ensure_ascii=False), encoding='utf-8')
     return m
 
 

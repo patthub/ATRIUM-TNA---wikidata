@@ -776,9 +776,8 @@ save('06_magazines_links.ipynb', [
     code(r'''OUT = DATA / 'magazines'
 OUT.mkdir(exist_ok=True)
 LIMIT = None                         # e.g. 30 for a test run
-EXTERNAL = DATA / 'revistas_mal_enlazadas.csv'   # manual list of wrong links (';'-separated, Spanish headers); None to skip
 QID_LIST = DATA / 'instances.csv'    # all linked magazine QIDs (column 'revista' or 'qid', entity URI or QID); None to skip
-READ_ELB_LIST = True                 # False: no ELB list; record counts then come only from EXTERNAL
+READ_ELB_LIST = True                 # False: no ELB list (record counts unknown); QID_LIST only
 ELB = 'https://literarybibliography.eu'
 DELAY = 0.5                          # seconds between ELB requests
 TODAY = time.strftime('%Y-%m-%d')
@@ -825,26 +824,12 @@ while READ_ELB_LIST:
 mag = pd.DataFrame(rows, columns=['qid', 'elb_label', 'elb_desc', 'records']).drop_duplicates('qid')
 mag = mag.head(LIMIT) if LIMIT else mag
 print(len(mag), 'linked magazines from the ELB list,', mag.records.sum(), 'records')'''),
-    md('### External list of wrong links\n'
-       'A manually compiled list (`Q actual`, `Nombre en Wikidata`, `Es en realidad`, `Registros en ELB (aprox.)`). '
-       'QIDs not in the ELB list above are added with the approximate record count. Column `external_class` keeps '
-       'the manual classification (lugar = place, persona = person, grupo musical = musical group) for comparison with the verdict.'),
-    code(r'''EXT_COLS = {'Q actual': 'qid', 'Nombre en Wikidata': 'elb_label', 'Es en realidad': 'external_class',
-            'Registros en ELB (aprox.)': 'records'}
-mag['external_class'] = ''
-if EXTERNAL and Path(EXTERNAL).exists():
-    ext = pd.read_csv(EXTERNAL, sep=None, engine='python', encoding='utf-8-sig', dtype=str).fillna('').rename(columns=EXT_COLS)
-    ext['records'] = pd.to_numeric(ext.records, errors='coerce').fillna(0).astype(int)
-    mag['external_class'] = mag.qid.map(dict(zip(ext.qid, ext.external_class))).fillna('')
-    mag = pd.concat([mag, ext[~ext.qid.isin(mag.qid)][['qid', 'elb_label', 'records', 'external_class']]], ignore_index=True).fillna('')
-    print(len(ext), 'QIDs in the external list,', (mag.external_class != '').sum(), 'now in the table')
-mag['in_external_list'] = mag.external_class != ''
-mag['records_known'] = True
+    code(r'''mag['records_known'] = True
 if QID_LIST and Path(QID_LIST).exists():
     ql = pd.read_csv(QID_LIST, dtype=str).fillna('')
     ql = ql[[c for c in ['revista', 'qid'] if c in ql][0]].str.extract(r'(Q\d+)$', expand=False).dropna()
     extra = pd.DataFrame({'qid': ql[~ql.isin(mag.qid)].unique()})
-    mag = pd.concat([mag, extra.assign(elb_label='', records=0, external_class='', in_external_list=False, records_known=False)],
+    mag = pd.concat([mag, extra.assign(elb_label='', records=0, records_known=False)],
                     ignore_index=True).fillna('')
     print(len(ql), 'QIDs in', Path(QID_LIST).name, '|', len(extra), 'added (record count unknown)')
 mag = mag.reset_index(drop=True)
@@ -999,9 +984,7 @@ mag.to_csv(OUT / 'magazines_evaluated.csv', index=False)
 run = {'run': time.strftime('%Y-%m-%d %H:%M'), 'magazines': len(mag), 'records': int(mag.records.sum()),
        **{f'verdict: {k}': int(v) for k, v in mag.verdict.value_counts().items()},
        'records with wrong link': int(mag.records[mag.verdict != 'ok'].sum()),
-       'fix candidates': int(cand.qid.nunique()), 'qs new items': len(new), 'link fixes': len(fixes),
-       'external list': int(mag.in_external_list.sum()),
-       'external list not ok': int((mag.in_external_list & (mag.verdict != 'ok')).sum())}
+       'fix candidates': int(cand.qid.nunique()), 'qs new items': len(new), 'link fixes': len(fixes)}
 hist_path = OUT / 'history.csv'
 pd.concat([pd.read_csv(hist_path) if hist_path.exists() else pd.DataFrame(), pd.DataFrame([run])], ignore_index=True).to_csv(hist_path, index=False)
 print('Dashboard: python scripts/build_dashboard.py', DATA)

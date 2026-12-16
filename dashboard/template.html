@@ -148,14 +148,12 @@ tr.form-row > td { background: var(--surface-2); }
 <div class="chart" id="m-overview"></div>
 
 <h2>Wrong links: what the linked item is</h2>
-<p>Class of the linked Wikidata item (P31). Bars: number of magazines; labels also give the number of ELB records citing them.</p>
+<p>Class of the linked Wikidata item (P31). Bars: number of magazines.</p>
 <div class="chart" id="m-kind"></div>
 
 <h2>Wrong links</h2>
-<p>Sorted by number of ELB records. Records: exact for the ELB list, approximate for entries from the manual list,
-  &ldquo;–&rdquo; where unknown.
-  Manual list: classification in <code>revistas_mal_enlazadas.csv</code>. Candidate: periodical found in Wikidata by title
-  search; to be confirmed by a reviewer. Review: decisions (relink, create, keep) are stored by <code>backend/app.py</code> when
+<p>Sorted by number of ELB records where known, then by kind of linked item and label. Candidate (when computed):
+  periodical found in Wikidata by title search, to be confirmed by a reviewer. Review: decisions (relink, create, keep) are stored by <code>backend/app.py</code> when
   the page is served by it, otherwise in this browser; download <code>decisions.csv</code> to keep or share them.</p>
 <div class="filters">
   <label>Linked item <select id="m-f-kind"><option value="">all</option></select></label>
@@ -377,16 +375,17 @@ const bad = M.filter(m => KINDS.includes(m.kind)), ok = M.filter(m => m.kind ===
 const diff = M.filter(m => m.kind === 'title differs');
 const notChecked = Math.max(0, TOTAL - M.length);
 const badRec = bad.reduce((a, m) => a + m.records, 0), badRecKnown = bad.filter(m => m.records_known).length;
+const HASREC = M.some(m => m.records_known), HASCAND = C.length > 0;   // columns shown only when the input has them
 if (DATA.magazines.note) $('m-note').textContent = DATA.magazines.note;
 $('m-meta').textContent = `Run: ${H.length ? H[H.length - 1].run : '–'} · ${fmt(TOTAL)} linked magazines in ELB`;
 const tiles = [
   [fmt(TOTAL), 'linked magazines in ELB'],
   [fmt(bad.length), `wrong links (${pct(bad.length, TOTAL)} of all)`],
-  [fmt(badRec), `ELB records citing a wrongly linked magazine (count known for ${fmt(badRecKnown)} of ${fmt(bad.length)})`],
+  ...(HASREC ? [[fmt(badRec), `ELB records citing a wrongly linked magazine (count known for ${fmt(badRecKnown)} of ${fmt(bad.length)})`]] : []),
   [fmt(ok.length), 'checked and correct'],
   [fmt(diff.length), 'periodical, title differs (to review)'],
   [fmt(notChecked), 'not checked in this run'],
-  [fmt(new Set(C.map(c => c.qid)).size), 'wrong links with a candidate'],
+  ...(HASCAND ? [[fmt(new Set(C.map(c => c.qid)).size), 'wrong links with a candidate']] : []),
 ].filter(([v, l]) => v !== '0' || l.startsWith('wrong links ('));
 $('m-tiles').innerHTML = tiles.map(([v, l]) => `<div class="tile"><div class="v">${v}</div><div class="l">${esc(l)}</div></div>`).join('');
 
@@ -396,23 +395,21 @@ hbars($('m-overview'), ov, ['Magazines'], {fmtV: v => `${fmt(v)} (${pct(v, TOTAL
 
 const kr = KINDS.map(k => { const s = bad.filter(m => m.kind === k);
   return {label: k, values: [s.length], rec: s.reduce((a, m) => a + m.records, 0)}; }).filter(r => r.values[0]);
-hbars($('m-kind'), kr, ['Magazines'], {fmtV: (v, r) => `${fmt(v)} magazines · ${fmt(r.rec)} records`});
+hbars($('m-kind'), kr, ['Magazines'], {fmtV: (v, r) => `${fmt(v)} magazines` + (HASREC ? ` · ${fmt(r.rec)} records` : '')});
 dataTable($('m-kind'), kr, [{h: 'Linked item', v: r => r.label}, {h: 'Magazines', n: 1, v: r => fmt(r.values[0])},
-  {h: 'ELB records', n: 1, v: r => fmt(r.rec)}]);
+  ...(HASREC ? [{h: 'ELB records', n: 1, v: r => fmt(r.rec)}] : [])]);
 
 const best = {}, nc = {};
 C.forEach(c => { if (!best[c.qid]) best[c.qid] = c; nc[c.qid] = (nc[c.qid] || 0) + 1; });
 kr.forEach(r => $('m-f-kind').insertAdjacentHTML('beforeend', `<option>${esc(r.label)}</option>`));
 const wd = q => 'https://www.wikidata.org/wiki/' + q;
-const EXT = {lugar: 'place', persona: 'person', 'grupo musical': 'musical group'};
 const mcols = [
-  {h: 'Title in ELB', v: m => m.elb_title},
+  ...(M.some(m => m.title_checked) ? [{h: 'Title in ELB', v: m => m.elb_title}] : []),   // else it equals the Wikidata label
   {h: 'Linked item', html: 1, v: m => link(wd(m.qid), m.qid) + ' ' + esc(m.wd_label) + '<br><span class="meta">' + esc(m.classes) + '</span>'},
   {h: 'Is a', v: m => m.kind},
-  {h: 'Records', n: 1, v: m => m.records_known ? fmt(m.records) : '–'},
-  {h: 'Manual list', v: m => EXT[m.external_class] || m.external_class},
-  {h: 'Candidate', html: 1, v: m => { const c = best[m.qid]; return c ? link(wd(c.cand_qid), c.cand_qid) + ' ' + esc(c.cand_label) +
-    '<br><span class="meta">' + esc(c.cand_desc) + (nc[m.qid] > 1 ? ` · ${nc[m.qid]} candidates` : '') + '</span>' : ''; }},
+  ...(HASREC ? [{h: 'Records', n: 1, v: m => m.records_known ? fmt(m.records) : '–'}] : []),
+  ...(HASCAND ? [{h: 'Candidate', html: 1, v: m => { const c = best[m.qid]; return c ? link(wd(c.cand_qid), c.cand_qid) + ' ' + esc(c.cand_label) +
+    '<br><span class="meta">' + esc(c.cand_desc) + (nc[m.qid] > 1 ? ` · ${nc[m.qid]} candidates` : '') + '</span>' : ''; }}] : []),
   {h: 'ELB card', html: 1, v: m => link('https://literarybibliography.eu/en/wiki/record/' + m.qid, 'open')},
 ];
 // ---- review mode: only when the page is served by backend/app.py (relative api/ paths)
@@ -424,9 +421,9 @@ const decCol = {h: 'Decision', html: 1, v: m => { const d = DEC[m.qid];
   return `<span class="decision">${txt}</span><br><button data-review="${esc(m.qid)}">Review</button>`; }};
 function renderMagazines() {
   const k = $('m-f-kind').value, q = $('m-f-name').value.trim().toLowerCase(), dsel = $('m-f-dec').value;
-  const rows = bad.filter(m => (!k || m.kind === k) && (!q || m.elb_title.toLowerCase().includes(q)) &&
+  const rows = bad.filter(m => (!k || m.kind === k) && (!q || (m.elb_title + ' ' + m.wd_label).toLowerCase().includes(q)) &&
       (!dsel || (dsel === 'none' ? !(DEC[m.qid] || {}).action : (DEC[m.qid] || {}).action === dsel)))
-    .sort((a, b) => b.records - a.records);
+    .sort((a, b) => b.records - a.records || KINDS.indexOf(a.kind) - KINDS.indexOf(b.kind) || (a.wd_label || a.qid).localeCompare(b.wd_label || b.qid));
   const cols = REVIEW ? [...mcols, decCol] : mcols;
   $('m-f-count').textContent = `${fmt(rows.length)} of ${fmt(bad.length)}`;
   $('m-table').innerHTML = '<tr>' + cols.map(c => `<th class="${c.n ? 'n' : ''}">${esc(c.h)}</th>`).join('') + '</tr>' +
@@ -570,7 +567,7 @@ function openForm(qid) {
 $('m-table').onclick = e => { const b = e.target.closest('[data-review]'); if (b) openForm(b.dataset.review); };
 fetch('api/stats').then(r => { if (r.ok && (r.headers.get('Content-Type') || '').includes('json')) MODE = 'api'; }).catch(() => {})
   .then(loadDecisions).then(() => { REVIEW = true; $('m-f-dec-l').hidden = false; $('m-review').hidden = false; renderMagazines(); });
-const hcols = ['run', 'magazines', 'records', 'records with wrong link', 'fix candidates', 'external list', 'external list not ok'];
+const hcols = ['run', 'input', 'magazines', 'wrong links', 'correct', 'records', 'records with wrong link', 'fix candidates'].filter(c => H.some(h => h[c] !== undefined && h[c] !== ''));
 $('m-history').innerHTML = table(H, hcols.map(c => ({h: c, n: c !== 'run', v: r => r[c] ?? ''})));
 }
 
