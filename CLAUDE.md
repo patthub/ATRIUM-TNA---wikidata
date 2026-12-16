@@ -22,8 +22,13 @@ notebooks/01_baseline...      day 2 (and day 5): coverage, ID gaps, duplicates, 
 notebooks/02_matching...      day 3: candidates for unlinked entities, QuickStatements from reviewed matches (writes nothing to Wikidata)
 notebooks/03_how_ELB_reads... day 4: ranks / multiple values / deprecated / missing pl labels -> edge-case catalogue
 notebooks/04_before_after     day 5: compare first vs latest snapshot
+notebooks/05_persons_to_wikidata  persons: BN + VIAF enrichment -> Wikidata lookup by id / name -> status per person,
+                              qs_create.txt, qs_add_ids.txt, elb_writeback.csv, history.csv (data/persons/)
+notebooks/06_magazines_links   magazines: ELB magazine list -> Wikidata class/labels/ids -> verdict per magazine,
+                              repair candidates, qs_create_magazines.txt, magazine_link_fixes.csv (data/magazines/)
+scripts/build_dashboard.py    data/persons + data/magazines -> data/dashboard.html (template: dashboard/template.html)
 tests/test_harvest.py         offline, saved API response in tests/fixtures/
-tests/test_notebooks.py       offline, runs all 4 notebooks with mocked Wikidata
+tests/test_notebooks.py       offline, runs all 6 notebooks with mocked Wikidata
 data/                         git-ignored working data
 ```
 
@@ -34,7 +39,14 @@ python scripts/harvest_elb.py                 # demo sample -> data/elb_entities
 python scripts/build_notebooks.py notebooks   # after editing notebook code
 python tests/test_harvest.py && python tests/test_notebooks.py   # test_notebooks waits ~60 s (per-minute snapshot names)
 jupyter lab notebooks/
+python scripts/build_dashboard.py data   # after notebooks 05 / 06
+# GitHub Pages: branch gh-pages of patthub/ATRIUM-TNA---wikidata holds only index.html (= dashboard.html);
+# https://patthub.github.io/ATRIUM-TNA---wikidata/  (currently: test run on 50 persons)
 ```
+ELB magazine list (HTML, used by notebook 06): `/en/results/magazines/{page}/0/r/100/simplelist`, 843 linked magazines
+(2026-12-16). Records per magazine via API: `useFacet=with_roles_wiki:"QID|sourceMagazine"` (+ `withFacets=with_roles_wiki`).
+On 2026-12-16 the HTML list started returning 403 to scripted requests after ~25 min of harvesting; the API was not tested
+after that. Ask the ELB team before bulk runs.
 Notebooks run both on Colab (Drive folder `MyDrive/ELB_Wikidata`) and locally (`data/`).
 
 ## ELB API (verified 2026-12-12)
