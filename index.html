@@ -63,6 +63,15 @@ a { color: var(--s1); }
 .chart text.lbl { fill: var(--text); }
 .chart .grid { stroke: var(--grid); }
 .legend { display: flex; gap: 16px; flex-wrap: wrap; font-size: 12.5px; color: var(--text-2); margin: 4px 0 6px; }
+.chart .rib { fill: var(--text-2); opacity: .22; cursor: pointer; }
+.chart .rib:hover, .chart .rib.on { opacity: .55; }
+.chart .hit { cursor: pointer; }
+.chart .dim { opacity: .15; }
+.legend button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
+.legend button[aria-pressed=false] { opacity: .4; text-decoration: line-through; }
+.seg { display: inline-flex; border: 1px solid var(--border); border-radius: 4px; overflow: hidden; font-size: 12.5px; }
+.seg button { font: inherit; color: var(--text-2); background: none; border: 0; padding: 3px 10px; cursor: pointer; }
+.seg button[aria-pressed=true] { background: var(--surface-2); color: var(--text); }
 .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 5px; vertical-align: -1px; }
 #tip { position: fixed; pointer-events: none; background: var(--text); color: var(--surface); padding: 5px 8px;
        border-radius: 4px; font-size: 12px; display: none; z-index: 10; white-space: pre; }
@@ -258,6 +267,24 @@ ul.samples { margin: 4px 0 0; padding-left: 16px; font-size: 12.5px; max-width: 
   by Claude (<code>wikidata_done_notes.csv</code>).</p>
 <div class="meta" id="d-meta"></div>
 <div class="tiles" id="d-tiles"></div>
+
+<h2>What ELB linked instead of the magazine</h2>
+<p>Left: class of the wrongly linked item. Right: what was done in Wikidata. Width: number of magazines or of ELB records.
+  Hover a band for examples; click it to show these magazines in the table.</p>
+<div class="seg" id="d-flow-m" role="group" aria-label="Measure"><button aria-pressed="true" data-m="n">magazines</button><button aria-pressed="false" data-m="records">ELB records</button></div>
+<div class="chart" id="d-flow"></div>
+
+<h2>Corrected magazines over time</h2>
+<p>One line per magazine, from the first to the last year in ELB (years from the decision file, otherwise from the first
+  20 ELB records). Colour: bibliography of the ELB records. Click a line to show the magazine in the table; click a
+  bibliography in the legend to hide it.</p>
+<div class="chart" id="d-time"></div>
+
+<h2>ELB records per corrected magazine</h2>
+<p>Area: number of ELB records whose magazine link is corrected. Colour: bibliography. Click a box to show the magazine in the table.</p>
+<div class="chart" id="d-tree"></div>
+
+<h2>Corrected magazines</h2>
 <div class="filters">
   <input id="d-f-q" type="search" placeholder="Search: title, QID, ISSN, note" aria-label="Search corrected magazines">
   <label>Action <select id="d-f-action"><option value="">all</option></select></label>
@@ -859,16 +886,123 @@ const cols = [
   {h: 'QS file', v: r => r.qs_file},
   {h: 'Note', v: r => r[$('d-f-lang').value] || r.notes},
 ];
+// ---- charts: colour = bibliography of the ELB records (dominant one in the first 20 records)
+const SRC = Object.fromEntries((DATA.magazines.elb_source || []).map(x => [x.qid, x]));
+const MAG = Object.fromEntries(DATA.magazines.magazines.map(m => [m.qid, m]));
+const BIB = [['Česká Literární Bibliografie', 'Czech (ČLB)'], ['Polska Bibliografia Literacka', 'Polish (PBL)'], ['Kansalliskirjasto', 'Finnish (Fennica)']];
+const BCOL = [...SERIES, 'var(--text-2)'], BNAME = [...BIB.map(b => b[1]), 'other or unknown'];
+D.forEach(r => {
+  const parts = (SRC[r.qid]?.bibliographies || '').split('|').map(x => [x.replace(/ \(.*$/, ''), +(x.match(/\((\d+)\)/) || [0, 0])[1]]);
+  const top = parts.sort((a, b) => b[1] - a[1])[0]?.[0];
+  r.bib = BIB.findIndex(b => b[0] === top); if (r.bib < 0) r.bib = 3;
+  const ys = (r.elb_years.match(/\b(1[5-9]\d\d|20[0-2]\d)\b/g) || (SRC[r.qid]?.years || '').match(/\b(1[5-9]\d\d|20[0-2]\d)\b/g) || []).map(Number);
+  r.y0 = ys.length ? Math.min(...ys) : null; r.y1 = ys.length ? Math.max(...ys) : null;
+  const v = MAG[r.qid]?.verdict || '';
+  r.kind = /human/.test(v) ? 'person' : /place/.test(v) ? 'place' : /organization/.test(v) ? 'organization' : /no class/.test(v) ? 'no class' : 'other';
+  r.outcome = {'relink to new item': 'new item created', 'split': 'split into two items', 'relink to existing item': 'existing item', 'no item': 'no item'}[r.action] || r.action;
+});
+let FOCUS = null, FOCUS_LABEL = '';
+function focus(qids, label) { FOCUS = qids ? new Set(qids) : null; FOCUS_LABEL = label || ''; render(); if (qids) $('d-table').scrollIntoView({block: 'start', behavior: 'smooth'}); }
+const HIDDEN = new Set();
+function bibLegend(container, redraw) {
+  const d = document.createElement('div'); d.className = 'legend';
+  d.innerHTML = BNAME.map((n, i) => D.some(r => r.bib === i) ? `<button type="button" aria-pressed="${!HIDDEN.has(i)}" data-b="${i}"><i style="background:${BCOL[i]}"></i>${esc(n)}</button>` : '').join('');
+  d.onclick = e => { const b = e.target.closest('[data-b]'); if (!b) return; const i = +b.dataset.b;
+    HIDDEN.has(i) ? HIDDEN.delete(i) : HIDDEN.add(i); redrawCharts(); };
+  container.appendChild(d);
+}
+
+function flow(measure) {
+  const box = $('d-flow'); box.innerHTML = '';
+  const W = 1000, NW = 12, LX = 200, RX = W - 230, GAP = 10, H = 330;
+  const val = r => measure === 'n' ? 1 : num(r);
+  const L = ['organization', 'place', 'person', 'other', 'no class'], R = ['new item created', 'split into two items', 'existing item', 'no item'];
+  const tot = D.reduce((a, r) => a + val(r), 0), k = (H - GAP * (L.length - 1)) / tot;
+  const node = (names, key) => { let y = 0; return Object.fromEntries(names.map(n => { const v = D.filter(r => r[key] === n).reduce((a, r) => a + val(r), 0);
+    const o = [n, {y, h: v * k, v, off: 0}]; y += v * k + (v ? GAP : 0); return o; })); };
+  const ln = node(L, 'kind'), rn = node(R, 'outcome');
+  const svg = el('svg', {viewBox: `0 0 ${W} ${H + 4}`, role: 'img', 'aria-label': 'Wrongly linked item class to action'}, box);
+  const f = measure === 'n' ? v => fmt(v) + (v === 1 ? ' magazine' : ' magazines') : v => fmt(v) + ' ELB records';
+  for (const a of L) for (const b of R) {
+    const rows = D.filter(r => r.kind === a && r.outcome === b); if (!rows.length) continue;
+    const v = rows.reduce((s, r) => s + val(r), 0), h = v * k, A = ln[a], B = rn[b];
+    const y0 = A.y + A.off, y1 = B.y + B.off; A.off += h; B.off += h;
+    const x0 = LX + NW, x1 = RX, m = (x0 + x1) / 2;
+    const path = el('path', {class: 'rib', d: `M${x0},${y0} C${m},${y0} ${m},${y1} ${x1},${y1} L${x1},${y1 + h} C${m},${y1 + h} ${m},${y0 + h} ${x0},${y0 + h} Z`}, svg);
+    const ex = rows.slice().sort((p, q) => num(q) - num(p)).slice(0, 3).map(r => `${r.elb_title} (was: ${r.wd_label})`).join('\n');
+    hover(path, `${a} → ${b}: ${f(v)}\n${ex}`);
+    path.onclick = () => focus(rows.map(r => r.qid), `${a} → ${b}`);
+  }
+  const side = (nodes, x, anchor, tx) => Object.entries(nodes).forEach(([n, o]) => { if (!o.v) return;
+    el('rect', {x, y: o.y, width: NW, height: Math.max(o.h, 1), rx: 2, fill: 'var(--text-2)'}, svg);
+    const t = el('text', {x: tx, y: o.y + o.h / 2 + 4, 'text-anchor': anchor, class: 'lbl'}, svg); t.textContent = n;
+    el('tspan', {dx: 6}, t).textContent = f(o.v).replace(/ .*/, ''); });
+  side(ln, LX, 'end', LX - 8); side(rn, RX, 'start', RX + NW + 8);
+}
+
+function timeline() {
+  const box = $('d-time'); box.innerHTML = ''; bibLegend(box);
+  const rows = D.filter(r => r.y0 && !HIDDEN.has(r.bib)).sort((a, b) => a.y0 - b.y0 || a.y1 - b.y1);
+  const lo = Math.floor(Math.min(...D.filter(r => r.y0).map(r => r.y0)) / 20) * 20, hi = 2030;
+  const W = 1000, LP = 10, RP = 150, RH = 5, H = rows.length * RH + 30;
+  const x = y => LP + (W - LP - RP) * (y - lo) / (hi - lo);
+  const svg = el('svg', {viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': 'Years of the corrected magazines in ELB'}, box);
+  for (let t = lo; t <= hi; t += 20) { el('line', {x1: x(t), x2: x(t), y1: 0, y2: H - 22, class: 'grid'}, svg);
+    el('text', {x: x(t), y: H - 6, 'text-anchor': 'middle'}, svg).textContent = t; }
+  const big = new Set(rows.slice().sort((a, b) => num(b) - num(a)).slice(0, 8).map(r => r.qid));
+  rows.forEach((r, i) => {
+    const y = i * RH + RH / 2, x0 = x(r.y0), x1 = Math.max(x(r.y1 + 1), x0 + 4);
+    el('line', {x1: x0, x2: x1, y1: y, y2: y, stroke: BCOL[r.bib], 'stroke-width': 3.5, 'stroke-linecap': 'round', class: FOCUS && !FOCUS.has(r.qid) ? 'dim' : ''}, svg);
+    const hit = el('rect', {x: x0 - 3, y: y - RH / 2, width: x1 - x0 + 6, height: RH, fill: 'transparent', class: 'hit'}, svg);
+    hover(hit, `${r.elb_title}, ${r.y0 === r.y1 ? r.y0 : r.y0 + '–' + r.y1}\n${fmt(num(r))} ELB records · ${BNAME[r.bib]}\nwas linked to: ${r.wd_label} (${r.kind})\n${r.outcome}${targets(r).length ? ': ' + targets(r).join(', ') : ''}`);
+    hit.onclick = () => focus([r.qid], r.elb_title);
+    if (big.has(r.qid)) el('text', {x: x1 + 6, y: y + 4, class: 'lbl'}, svg).textContent = r.elb_title;
+  });
+}
+
+function treemap() {
+  const box = $('d-tree'); box.innerHTML = ''; bibLegend(box);
+  const rows = linked.filter(r => num(r) > 0 && !HIDDEN.has(r.bib)).sort((a, b) => num(b) - num(a));
+  const W = 1000, H = 420, svg = el('svg', {viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': 'ELB records per corrected magazine'}, box);
+  const total = rows.reduce((a, r) => a + num(r), 0), scale = W * H / total;
+  // squarified treemap (Bruls et al.): fill rows along the shorter side while the worst aspect ratio improves
+  let rect = {x: 0, y: 0, w: W, h: H}, queue = rows.map(r => ({r, a: num(r) * scale})), row = [];
+  const worst = (row, side) => { const s = row.reduce((a, c) => a + c.a, 0); return Math.max(...row.map(c => Math.max(side * side * c.a / (s * s), s * s / (side * side * c.a)))); };
+  const lay = row => { const s = row.reduce((a, c) => a + c.a, 0);
+    if (rect.w >= rect.h) { const w = s / rect.h; let y = rect.y; row.forEach(c => { c.box = {x: rect.x, y, w, h: c.a / w}; y += c.a / w; }); rect = {x: rect.x + w, y: rect.y, w: rect.w - w, h: rect.h}; }
+    else { const h = s / rect.w; let x = rect.x; row.forEach(c => { c.box = {x, y: rect.y, w: c.a / h, h}; x += c.a / h; }); rect = {x: rect.x, y: rect.y + h, w: rect.w, h: rect.h - h}; } };
+  const cells = queue.slice();
+  while (queue.length) { const c = queue[0], side = Math.min(rect.w, rect.h);
+    if (!row.length || worst([...row, c], side) <= worst(row, side)) { row.push(queue.shift()); } else { lay(row); row = []; } }
+  if (row.length) lay(row);
+  cells.forEach(({r, box: b}) => {
+    const g = el('g', {class: 'hit' + (FOCUS && !FOCUS.has(r.qid) ? ' dim' : '')}, svg);
+    el('rect', {x: b.x + 1, y: b.y + 1, width: Math.max(b.w - 2, 0), height: Math.max(b.h - 2, 0), rx: 3, fill: BCOL[r.bib]}, g);
+    if (b.w > 70 && b.h > 34) {
+      const t = el('text', {x: b.x + 7, y: b.y + 17, fill: '#fff', style: 'fill:#fff;font-weight:600'}, g); t.textContent = r.elb_title.length * 7 > b.w - 10 ? r.elb_title.slice(0, Math.floor((b.w - 14) / 7)) + '…' : r.elb_title;
+      el('text', {x: b.x + 7, y: b.y + 31, style: 'fill:#fff;opacity:.85'}, g).textContent = fmt(num(r));
+    }
+    hover(g, `${r.elb_title}: ${fmt(num(r))} ELB records\n${BNAME[r.bib]} · ${r.outcome}\nwas linked to: ${r.wd_label}`);
+    g.onclick = () => focus([r.qid], r.elb_title);
+  });
+}
+let MEASURE = 'n';
+$('d-flow-m').onclick = e => { const b = e.target.closest('[data-m]'); if (!b) return; MEASURE = b.dataset.m;
+  $('d-flow-m').querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', x === b)); flow(MEASURE); };
+function redrawCharts() { flow(MEASURE); timeline(); treemap(); }
 function render() {
   const q = $('d-f-q').value.trim().toLowerCase(), a = $('d-f-action').value, is = $('d-f-issn').value;
-  const rows = D.filter(r => (!a || r.action === a) && (!is || r.issn_state === is) && (!q || q.split(/\s+/).every(w => r.hay.includes(w))))
-    .sort((x, y) => num(y) - num(x));
-  $('d-f-count').textContent = `${fmt(rows.length)} of ${fmt(D.length)}`;
+  const rows = D.filter(r => (!a || r.action === a) && (!is || r.issn_state === is) && (!q || q.split(/\s+/).every(w => r.hay.includes(w))) &&
+      (!FOCUS || FOCUS.has(r.qid))).sort((x, y) => num(y) - num(x));
+  $('d-f-count').innerHTML = `${fmt(rows.length)} of ${fmt(D.length)}` + (FOCUS ? ` · chart selection: ${esc(FOCUS_LABEL)} <a href="#" id="d-clear">show all</a>` : '');
+  if (FOCUS) $('d-clear').onclick = e => { e.preventDefault(); focus(null); };
+  if (typeof redrawCharts === 'function' && $('d-time').childElementCount) { timeline(); treemap(); }
   $('d-table').innerHTML = '<tr>' + cols.map(c => `<th class="${c.n ? 'n' : ''}">${esc(c.h)}</th>`).join('') + '</tr>' +
     rows.map(r => '<tr>' + cols.map(c => `<td class="${c.n ? 'n' : ''}">${c.html ? c.v(r) : esc(c.v(r))}</td>`).join('') + '</tr>').join('');
 }
 $('d-f-q').oninput = $('d-f-action').onchange = $('d-f-issn').onchange = $('d-f-lang').onchange = render;
 render();
+redrawCharts();
 // for the ELB team: old QID -> new QID; a magazine split into two items needs a decision per record
 $('d-export').onclick = e => { e.preventDefault();
   download('elb_link_fixes_done.csv', toCsv(['qid', 'elb_title', 'records', 'action', 'new_qid', 'note'],
