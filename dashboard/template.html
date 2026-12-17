@@ -254,7 +254,8 @@ ul.samples { margin: 4px 0 0; padding-left: 16px; font-size: 12.5px; max-width: 
   existing item found. Source: decision file with the QIDs used (<code>revistas_decisiones_con_Q.csv</code>), read by
   <code>scripts/wikidata_done.py</code>. Columns &ldquo;Item in Wikidata&rdquo;: the target item as it is in Wikidata at
   build time (label, class, ISSN, inception; one SPARQL request). ELB still links the old QID until the ELB team applies
-  <code>elb_link_fixes_done.csv</code>. Notes are quoted from the decision file (Spanish).</p>
+  <code>elb_link_fixes_done.csv</code>. Notes: written in Spanish in the decision file; English and Polish translations
+  by Claude (<code>wikidata_done_notes.csv</code>).</p>
 <div class="meta" id="d-meta"></div>
 <div class="tiles" id="d-tiles"></div>
 <div class="filters">
@@ -262,6 +263,8 @@ ul.samples { margin: 4px 0 0; padding-left: 16px; font-size: 12.5px; max-width: 
   <label>Action <select id="d-f-action"><option value="">all</option></select></label>
   <label>ISSN <select id="d-f-issn"><option value="">all</option><option>same</option><option>differs</option>
     <option>not in Wikidata</option><option>no ELB ISSN</option></select></label>
+  <label>Note <select id="d-f-lang"><option value="notes_en">English</option><option value="notes_pl">Polski</option>
+    <option value="notes">Español (original)</option></select></label>
   <a href="#" id="d-export">elb_link_fixes_done.csv</a>
   <span class="meta" id="d-f-count"></span>
 </div>
@@ -277,6 +280,7 @@ ul.samples { margin: 4px 0 0; padding-left: 16px; font-size: 12.5px; max-width: 
   <tr><td>ISSN</td><td>ISSN of the ELB records compared with the ISSN of the target item: same, differs, not in Wikidata, no ELB ISSN.</td></tr>
   <tr><td>Confidence</td><td>verified in ISSN catalogue; high; ELB data only (no external source); partial.</td></tr>
   <tr><td>QS file</td><td>QuickStatements batch the item was created in (1, 2).</td></tr>
+  <tr><td>Note</td><td>Note from the decision file, in the language chosen above the table (original: Spanish).</td></tr>
 </table>
 </section>
 
@@ -823,7 +827,7 @@ function issnState(r) {
   if (!have.length) return 'not in Wikidata';
   return elb.some(i => have.includes(i)) ? 'same' : 'differs';
 }
-D.forEach(r => { r.issn_state = issnState(r); r.hay = [r.qid, r.wd_label, r.elb_title, r.elb_issn, r.new_qids, r.notes,
+D.forEach(r => { r.issn_state = issnState(r); r.hay = [r.qid, r.wd_label, r.elb_title, r.elb_issn, r.new_qids, r.notes, r.notes_en, r.notes_pl,
   ...targets(r).map(q => IT[q]?.label || '')].join(' ').toLowerCase(); });
 // created items: targets of "relink to new item"; in a split, targets with a QID at least as high as the first created one
 // (QIDs are assigned in order; the existing item of a split is older)
@@ -853,7 +857,7 @@ const cols = [
   {h: 'ISSN', v: r => r.issn_state},
   {h: 'Confidence', v: r => r.confidence},
   {h: 'QS file', v: r => r.qs_file},
-  {h: 'Note', v: r => r.notes},
+  {h: 'Note', v: r => r[$('d-f-lang').value] || r.notes},
 ];
 function render() {
   const q = $('d-f-q').value.trim().toLowerCase(), a = $('d-f-action').value, is = $('d-f-issn').value;
@@ -863,7 +867,7 @@ function render() {
   $('d-table').innerHTML = '<tr>' + cols.map(c => `<th class="${c.n ? 'n' : ''}">${esc(c.h)}</th>`).join('') + '</tr>' +
     rows.map(r => '<tr>' + cols.map(c => `<td class="${c.n ? 'n' : ''}">${c.html ? c.v(r) : esc(c.v(r))}</td>`).join('') + '</tr>').join('');
 }
-$('d-f-q').oninput = $('d-f-action').onchange = $('d-f-issn').onchange = render;
+$('d-f-q').oninput = $('d-f-action').onchange = $('d-f-issn').onchange = $('d-f-lang').onchange = render;
 render();
 // for the ELB team: old QID -> new QID; a magazine split into two items needs a decision per record
 $('d-export').onclick = e => { e.preventDefault();
