@@ -23,10 +23,32 @@
   }
 }
 body { margin: 0; background: var(--surface); color: var(--text); }
-main { max-width: 1100px; margin: 0 auto; padding: 24px 20px 60px; }
+.app { display: grid; grid-template-columns: 236px minmax(0, 1fr); min-height: 100vh; }
+aside { position: sticky; top: 0; height: 100vh; overflow: auto; box-sizing: border-box; padding: 20px 16px;
+        background: var(--surface-2); border-right: 1px solid var(--border); font-size: 13px; }
+aside .title { font-weight: 600; font-size: 15px; margin: 0 0 16px; }
+aside nav { display: grid; gap: 2px; margin-bottom: 22px; }
+aside nav a { color: var(--text); text-decoration: none; padding: 5px 8px; border-radius: 4px; }
+aside nav a:hover { background: var(--border); }
+aside nav a[aria-current=page] { background: var(--s1); color: #fff; }
+aside h3 { font-size: 12.5px; color: var(--text-2); font-weight: 500; margin: 18px 0 6px; }
+aside .group { display: grid; gap: 4px; }
+aside .group a { overflow-wrap: anywhere; }
+aside label { display: grid; gap: 3px; color: var(--text-2); }
+aside p, aside .meta { font-size: 12.5px; margin: 4px 0; }
+main { max-width: 1100px; padding: 24px 28px 60px; }
+body.fill main { max-width: none; height: 100vh; box-sizing: border-box; padding: 16px 20px; }
+#review { flex-direction: column; height: 100%; }
+#review:not([hidden]) { display: flex; }
+#review .scroll { flex: 1; min-height: 0; max-height: none; }
+#review h2.part { margin-top: 0; }
+@media (max-width: 800px) {
+  .app { grid-template-columns: minmax(0, 1fr); }
+  aside { position: static; height: auto; border-right: 0; border-bottom: 1px solid var(--border); }
+  body.fill main { height: auto; } #review .scroll { max-height: 70vh; }
+}
 h1 { font-size: 22px; margin: 0 0 4px; }
-h2.part { font-size: 20px; margin: 48px 0 4px; border-top: 2px solid var(--text); }
-nav a { margin-right: 14px; }
+h2.part { font-size: 20px; margin: 0 0 4px; padding-top: 0; border-top: 0; }
 h2 { font-size: 17px; margin: 36px 0 6px; padding-top: 12px; border-top: 1px solid var(--border); }
 p, .meta { color: var(--text-2); margin: 4px 0 12px; max-width: 80ch; }
 code { font-size: 12.5px; }
@@ -51,7 +73,6 @@ th, td { text-align: left; padding: 4px 8px; border-bottom: 1px solid var(--bord
 th { color: var(--text-2); font-weight: 500; }
 td.n, th.n { text-align: right; font-variant-numeric: tabular-nums; }
 .filters { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin: 8px 0; }
-#m-filters { position: sticky; top: 0; z-index: 2; background: var(--bg, var(--surface)); padding: 6px 0; }
 #m-f-name { width: 340px; font-size: 14px; padding: 4px 8px; }
 select, input { font: inherit; padding: 4px 6px; background: var(--surface); color: var(--text);
                 border: 1px solid var(--border); border-radius: 4px; }
@@ -77,11 +98,30 @@ ul.samples { margin: 4px 0 0; padding-left: 16px; font-size: 12.5px; max-width: 
 </style>
 </head>
 <body>
+<div class="app">
+<aside>
+  <p class="title">ELB entities in Wikidata</p>
+  <nav id="sb-nav" aria-label="Pages">
+    <a href="#persons" data-page="persons" hidden>Persons</a>
+    <a href="#magazines" data-page="magazines" hidden>Magazines: overview</a>
+    <a href="#review" data-page="review" hidden>Magazines: review</a>
+  </nav>
+  <div id="sb-review" hidden>
+    <h3>Review</h3>
+    <p id="sb-progress"></p>
+    <label>Reviewer <input id="sb-reviewer" type="text" autocomplete="name"></label>
+    <p class="meta" id="sb-store"></p>
+    <h3>Export</h3>
+    <div class="group" id="sb-export"></div>
+    <h3 id="sb-import-h">Import</h3>
+    <div class="group" id="sb-import"><a href="#" data-import>decisions.csv</a>
+      <span class="meta">merged with the decisions in this browser; the latest decision per magazine counts</span>
+      <span class="meta" id="m-import-msg"></span></div>
+  </div>
+</aside>
 <main>
-<h1>ELB entities in Wikidata</h1>
-<nav><a href="#persons">Persons</a><a href="#magazines">Magazines</a></nav>
 
-<section id="persons" hidden>
+<section id="persons" class="page" hidden>
 <h2 class="part">Persons</h2>
 <div class="meta" id="meta"></div>
 
@@ -136,7 +176,7 @@ ul.samples { margin: 4px 0 0; padding-left: 16px; font-size: 12.5px; max-width: 
   and <code>scripts/build_dashboard.py</code>.</p>
 </section>
 
-<section id="magazines" hidden>
+<section id="magazines" class="page" hidden>
 <h2 class="part">Magazines</h2>
 <div class="meta" id="m-meta"></div>
 <p>Magazines linked to Wikidata in ELB (<code>/en/results/magazines</code>). A link is wrong when the linked item is not a
@@ -154,7 +194,7 @@ ul.samples { margin: 4px 0 0; padding-left: 16px; font-size: 12.5px; max-width: 
 <p>Class of the linked Wikidata item (P31). Bars: number of magazines.</p>
 <div class="chart" id="m-kind"></div>
 
-<h2>Wrong links</h2>
+<h2 id="m-columns">Review table: columns</h2>
 <p>Sorted by number of ELB records where known (column In ELB), then by kind of linked item and label. Candidate: periodical with the
   same title, from Polish Wikipedia (<code>Kategoria:Czasopisma w języku polskim</code>, matched on the English or Polish label
   of the linked item) or from the Wikidata title search of notebook 06; to be confirmed by a reviewer.
@@ -168,21 +208,9 @@ ul.samples { margin: 4px 0 0; padding-left: 16px; font-size: 12.5px; max-width: 
   their years and sample records (title, author, year, part of the magazine).
   Candidate &ldquo;same ISSN as the ELB records&rdquo;: the Wikidata item that has the ISSN found in the ELB records (P236 or ISSN-L).
   &ldquo;Not retrieved&rdquo;: none of these sources has the magazine. Review: decisions (relink, create, keep) are stored by <code>backend/app.py</code> when
-  the page is served by it, otherwise in this browser. Several reviewers: each exports <code>decisions.csv</code>, the others import it;
-  imported decisions are added to the history and the latest decision per magazine counts.</p>
-<div class="filters" id="m-filters">
-  <input id="m-f-name" type="search" placeholder="Search: title, QID, class, VIAF, ISSN, candidate" aria-label="Search magazines">
-  <label>Show <select id="m-f-scope"><option value="bad">wrong links</option><option value="all">all magazines</option></select></label>
-  <label>Linked item <select id="m-f-kind"><option value="">all</option></select></label>
-  <label>Candidate <select id="m-f-cand"><option value="">all</option><option value="1">with candidate</option>
-    <option value="0">without candidate</option></select></label>
-  <label id="m-f-dec-l" hidden>Decision <select id="m-f-dec"><option value="">all</option><option value="none">undecided</option>
-    <option>relink</option><option>create</option><option>keep</option></select></label>
-  <span class="meta" id="m-f-count"></span>
-</div>
-<p id="m-review" class="meta" hidden></p>
-<input type="file" id="m-import" accept=".csv,text/csv" hidden>
-<div class="scroll"><table id="m-table"></table></div>
+  the page is served by it, otherwise in this browser. Several reviewers: each exports <code>decisions.csv</code> (menu, Review),
+  the others import it; imported decisions are added to the history and the latest decision per magazine counts.
+  QuickStatements is a draft; nothing is sent to Wikidata.</p>
 
 <h2>Run history</h2>
 <div id="m-history"></div>
@@ -201,7 +229,26 @@ ul.samples { margin: 4px 0 0; padding-left: 16px; font-size: 12.5px; max-width: 
   <tr><td>redirect</td><td>QID redirects to another item; ELB should store the target QID.</td></tr>
 </table>
 </section>
+
+<section id="review" class="page" hidden>
+<h2 class="part">Magazines: review</h2>
+<p class="meta">Wrong links, sorted by number of ELB records. Column descriptions: <a href="#m-columns">Magazines: overview</a>.</p>
+<div class="filters" id="m-filters">
+  <input id="m-f-name" type="search" placeholder="Search: title, QID, class, VIAF, ISSN, candidate" aria-label="Search magazines">
+  <label>Show <select id="m-f-scope"><option value="bad">wrong links</option><option value="all">all magazines</option></select></label>
+  <label>Linked item <select id="m-f-kind"><option value="">all</option></select></label>
+  <label>Candidate <select id="m-f-cand"><option value="">all</option><option value="1">with candidate</option>
+    <option value="0">without candidate</option></select></label>
+  <label id="m-f-dec-l" hidden>Decision <select id="m-f-dec"><option value="">all</option><option value="none">undecided</option>
+    <option>relink</option><option>create</option><option>keep</option></select></label>
+  <span class="meta" id="m-f-count"></span>
+</div>
+<input type="file" id="m-import" accept=".csv,text/csv" hidden>
+<div class="scroll"><table id="m-table"></table></div>
+</section>
+
 </main>
+</div>
 <div id="tip"></div>
 
 <script>
@@ -283,7 +330,7 @@ function hbars(container, rows, series, {max, unit = '', grouped = false, fmtV =
 const link = (url, text) => text ? `<a href="${esc(url)}" target="_blank" rel="noopener">${esc(text)}</a>` : '';
 
 function personsPart() {
-$('persons').hidden = false;
+document.querySelector('[data-page=persons]').hidden = false;
 const P = DATA.persons.persons, N = P.length;
 // ---- header and tiles
 const run = DATA.persons.history.length ? DATA.persons.history[DATA.persons.history.length - 1] : {};
@@ -374,7 +421,7 @@ renderPersons();
 }
 
 function magazinesPart() {
-$('magazines').hidden = false;
+document.querySelectorAll('[data-page=magazines], [data-page=review]').forEach(a => a.hidden = false);
 const M = DATA.magazines.magazines, C = DATA.magazines.candidates, H = DATA.magazines.history;
 const TOTAL = DATA.magazines.elb_total || M.length;
 const kind = m => {
@@ -476,16 +523,7 @@ function renderMagazines() {
     rows.map(r => `<tr data-qid="${esc(r.qid)}">` + cols.map(c => `<td class="${c.n ? 'n' : ''}">${c.html ? c.v(r) : esc(c.v(r))}</td>`).join('') + '</tr>').join('');
   if (REVIEW) {
     const n = bad.filter(m => (DEC[m.qid] || {}).action).length;
-    $('m-review').innerHTML = `Review: ${fmt(n)} of ${fmt(bad.length)} wrong links decided. ` + (MODE === 'api'
-      ? 'Decisions are stored by the backend. Export: <a href="api/export/link_fixes.csv">link_fixes.csv</a> · <a href="api/export/quickstatements.txt">quickstatements.txt</a>'
-      : 'Decisions are stored in this browser only. Export: ' + Object.keys(EXPORTS).map(k => `<a href="#" data-export="${k}">${k}</a>`).join(' · ') +
-        '. Import: <a href="#" data-import>decisions.csv</a> (merged with the decisions in this browser; the latest decision per magazine counts)' +
-        ' <span id="m-import-msg"></span> (<code>decisions.csv</code> can be merged into the backend: <code>python backend/app.py import-decisions decisions.csv</code>)') +
-      '. QuickStatements is a draft; nothing is sent to Wikidata.';
-    $('m-review').querySelectorAll('[data-export]').forEach(a => a.onclick = e => { e.preventDefault();
-      download(a.dataset.export, EXPORTS[a.dataset.export](), a.dataset.export.endsWith('.csv') ? 'text/csv' : 'text/plain'); });
-    const imp = $('m-review').querySelector('[data-import]');
-    if (imp) imp.onclick = e => { e.preventDefault(); $('m-import').click(); };
+    $('sb-progress').textContent = `${fmt(n)} of ${fmt(bad.length)} wrong links decided.`;
   }
 }
 $('m-f-kind').onchange = $('m-f-name').oninput = $('m-f-dec').onchange = $('m-f-cand').onchange = $('m-f-scope').onchange = renderMagazines;
@@ -657,7 +695,7 @@ function openForm(qid) {
       <label>Source URL<input type="text" name="source_url" size="48" placeholder="https://… (reference, required)" value="${esc(d.source_url || ((SMP[qid] || [])[0] || {}).url || '')}"></label></div>
     <div class="for-create" data-dups></div>
     <label>Note<textarea name="note"></textarea></label>
-    <div class="row"><label>Reviewer<input type="text" name="reviewer" size="16" required value="${esc(localStorage.getItem('reviewer') || '')}"></label>
+    <div class="row">
       <button type="submit" class="primary">Save decision</button><button type="button" data-cancel>Cancel</button><span class="msg"></span></div>
     ${d.action ? '<p class="meta">Saving adds a new decision; earlier decisions stay in the history.</p>' : ''}
   </form></td>`;
@@ -681,7 +719,8 @@ function openForm(qid) {
   };
   f.onsubmit = async e => {
     e.preventDefault();
-    const body = Object.fromEntries(new FormData(f));
+    const body = {...Object.fromEntries(new FormData(f)), reviewer: $('sb-reviewer').value.trim()};
+    if (!body.reviewer) { msg.className = 'msg err'; msg.textContent = 'enter the reviewer name in the menu (Review)'; $('sb-reviewer').focus(); return; }
     localStorage.setItem('reviewer', body.reviewer);
     msg.className = 'msg meta'; msg.textContent = 'saving…';
     try {
@@ -713,13 +752,42 @@ function openForm(qid) {
 }
 $('m-table').onclick = e => { const b = e.target.closest('[data-review]'); if (b) openForm(b.dataset.review); };
 fetch('api/stats').then(r => { if (r.ok && (r.headers.get('Content-Type') || '').includes('json')) MODE = 'api'; }).catch(() => {})
-  .then(loadDecisions).then(() => { REVIEW = true; $('m-f-dec-l').hidden = false; $('m-review').hidden = false; renderMagazines(); });
+  .then(loadDecisions).then(() => { REVIEW = true; $('m-f-dec-l').hidden = false; setupSidebar(); renderMagazines(); });
+function setupSidebar() {
+  $('sb-review').hidden = false;
+  $('sb-reviewer').value = localStorage.getItem('reviewer') || '';
+  $('sb-reviewer').onchange = () => localStorage.setItem('reviewer', $('sb-reviewer').value.trim());
+  if (MODE === 'api') {
+    $('sb-store').textContent = 'Decisions are stored by the backend.';
+    $('sb-export').innerHTML = ['link_fixes.csv', 'quickstatements.txt'].map(k => `<a href="api/export/${k}">${k}</a>`).join('');
+    $('sb-import-h').hidden = $('sb-import').hidden = true;
+    return;
+  }
+  $('sb-store').textContent = 'Decisions are stored in this browser only. Export decisions.csv to keep or share them.';
+  $('sb-export').innerHTML = Object.keys(EXPORTS).map(k => `<a href="#" data-export="${k}">${k}</a>`).join('');
+  $('sb-export').onclick = e => { const a = e.target.closest('[data-export]'); if (!a) return; e.preventDefault();
+    download(a.dataset.export, EXPORTS[a.dataset.export](), a.dataset.export.endsWith('.csv') ? 'text/csv' : 'text/plain'); };
+  $('sb-import').querySelector('[data-import]').onclick = e => { e.preventDefault(); $('m-import').click(); };
+}
 const hcols = ['run', 'input', 'magazines', 'wrong links', 'correct', 'records', 'records with wrong link', 'fix candidates'].filter(c => H.some(h => h[c] !== undefined && h[c] !== ''));
 $('m-history').innerHTML = table(H, hcols.map(c => ({h: c, n: c !== 'run', v: r => r[c] ?? ''})));
 }
 
 if (DATA.persons) personsPart();
 if (DATA.magazines) magazinesPart();
+// pages: one section at a time; #id of an element inside a page opens that page
+function route() {
+  const h = decodeURIComponent(location.hash.slice(1)), links = [...document.querySelectorAll('#sb-nav a:not([hidden])')];
+  const t = h && document.getElementById(h);
+  let page = t && t.closest('section.page');
+  if (!page || !links.some(a => a.dataset.page === page.id)) page = document.getElementById(links[0].dataset.page);
+  document.querySelectorAll('section.page').forEach(s => s.hidden = s !== page);
+  links.forEach(a => a.dataset.page === page.id ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
+  document.body.classList.toggle('fill', page.id === 'review');
+  if (t && t !== page) t.scrollIntoView(); else window.scrollTo(0, 0);
+}
+window.addEventListener('hashchange', route);
+route();
 </script>
 </body>
 </html>
