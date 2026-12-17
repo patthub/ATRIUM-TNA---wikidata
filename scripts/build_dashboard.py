@@ -13,7 +13,9 @@ PERSON_COLS = ['elb_id', 'name', 'birth_year', 'death_year', 'status', 'qid', 'q
                'bn_occupation', 'viaf_status', 'viaf_birth', 'viaf_death', 'record_ids']
 MAG_COLS = ['qid', 'elb_title', 'wd_label', 'classes', 'title_similarity', 'records', 'lang', 'verdict', 'VIAF', 'ISSN',
             'Dialnet', 'n_viaf', 'n_issn', 'record_ids', 'records_known', 'title_checked']
-CAND_COLS = ['qid', 'cand_qid', 'cand_label', 'cand_desc', 'lang_match', 'title_similarity']
+CAND_COLS = ['qid', 'cand_qid', 'cand_label', 'cand_desc', 'lang_match', 'title_similarity', 'by_issn']
+SRC_COLS = ['qid', 'elb_titles', 'records', 'record_ids', 'source', 'bibliographies', 'elb_issn', 'years']
+SAMPLE_COLS = ['qid', 'record_id', 'bibliography', 'title', 'author', 'year', 'part', 'url']
 
 
 def table(path, cols):
@@ -42,9 +44,24 @@ def build(root):
             mag[c] = mag[c] != 'False'   # absent column (older runs): True
         cand = table(m / 'magazine_fix_candidates.csv', CAND_COLS)
         cand['lang_match'] = cand.lang_match == 'True'
-        src = m / 'elb_source.csv'
+        if (m / 'issn_candidates.csv').exists():   # items with the ISSN that ELB's own records give (scripts/match_issn.py)
+            issn = pd.read_csv(m / 'issn_candidates.csv', dtype=str).fillna('')
+            issn = issn[(issn.candidate != '') & (issn.is_current != 'yes')]
+            key = cand.qid + ' ' + cand.cand_qid
+            for r in issn.itertuples():
+                hit = key == r.qid + ' ' + r.candidate
+                if hit.any():
+                    cand.loc[hit, 'by_issn'] = r.elb_issn
+                else:
+                    cand.loc[len(cand)] = {'qid': r.qid, 'cand_qid': r.candidate, 'cand_label': r.candidate_label,
+                                           'cand_desc': r.candidate_classes, 'lang_match': False, 'title_similarity': '', 'by_issn': r.elb_issn}
+                    key = cand.qid + ' ' + cand.cand_qid
+            cand = cand.sort_values('by_issn', ascending=False, kind='stable')   # ISSN match first: prefilled in the form
+        src, smp = m / 'elb_source.csv', m / 'elb_records.csv'
+        samples = table(smp, SAMPLE_COLS).groupby(['qid', 'bibliography']).head(3) if smp.exists() else None
         data['magazines'] = {'magazines': records(mag), 'candidates': records(cand),
-                             'elb_source': records(table(src, ['qid', 'elb_titles', 'records', 'record_ids', 'source'])) if src.exists() else [],
+                             'elb_source': records(table(src, SRC_COLS)) if src.exists() else [],
+                             'samples': records(samples) if samples is not None else [],
                              'history': records(pd.read_csv(m / 'history.csv')),
                              **(json.loads((m / 'meta.json').read_text(encoding='utf-8')) if (m / 'meta.json').exists() else {})}
     sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'backend'))
