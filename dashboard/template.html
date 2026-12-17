@@ -73,6 +73,7 @@ tr.form-row > td { background: var(--surface-2); }
 .dform .err { color: #dc3c3d; }
 .dform ul { margin: 0; padding-left: 18px; }
 .decision { font-size: 12.5px; }
+ul.samples { margin: 4px 0 0; padding-left: 16px; font-size: 12.5px; max-width: 46em; }
 </style>
 </head>
 <body>
@@ -163,8 +164,12 @@ tr.form-row > td { background: var(--surface-2); }
   In ELB (source): the magazine as ELB has it, with the number of ELB records and the origin of the value. Only
   &ldquo;ELB records&rdquo; gives the title as catalogued in the source records; the ELB magazine list shows the label of the
   linked item, and the earlier manual list gives a Wikidata name with an approximate record count.
+  For magazines requested from the ELB API: the source bibliographies of the first 20 records, the ISSN given in the records,
+  their years and sample records (title, author, year, part of the magazine).
+  Candidate &ldquo;same ISSN as the ELB records&rdquo;: the Wikidata item that has the ISSN found in the ELB records (P236 or ISSN-L).
   &ldquo;Not retrieved&rdquo;: none of these sources has the magazine. Review: decisions (relink, create, keep) are stored by <code>backend/app.py</code> when
-  the page is served by it, otherwise in this browser; download <code>decisions.csv</code> to keep or share them.</p>
+  the page is served by it, otherwise in this browser. Several reviewers: each exports <code>decisions.csv</code>, the others import it;
+  imported decisions are added to the history and the latest decision per magazine counts.</p>
 <div class="filters" id="m-filters">
   <input id="m-f-name" type="search" placeholder="Search: title, QID, class, VIAF, ISSN, candidate" aria-label="Search magazines">
   <label>Show <select id="m-f-scope"><option value="bad">wrong links</option><option value="all">all magazines</option></select></label>
@@ -176,6 +181,7 @@ tr.form-row > td { background: var(--surface-2); }
   <span class="meta" id="m-f-count"></span>
 </div>
 <p id="m-review" class="meta" hidden></p>
+<input type="file" id="m-import" accept=".csv,text/csv" hidden>
 <div class="scroll"><table id="m-table"></table></div>
 
 <h2>Run history</h2>
@@ -420,8 +426,11 @@ C.forEach(c => { if (!best[c.qid]) best[c.qid] = c; nc[c.qid] = (nc[c.qid] || 0)
 const wd = q => 'https://www.wikidata.org/wiki/' + q;
 const PLW = 'Polish Wikipedia: ';
 const SRC = Object.fromEntries((DATA.magazines.elb_source || []).map(s => [s.qid, s]));
+const SMP = {};   // qid -> sample ELB records (up to 3 per bibliography)
+(DATA.magazines.samples || []).forEach(r => (SMP[r.qid] ??= []).push(r));
+const elbIssn = qid => ((SRC[qid] || {}).elb_issn || '').split('|')[0].split(' (')[0];
 // search text per magazine: QID, labels, classes, ELB value, candidates
-const HAY = Object.fromEntries(M.map(m => [m.qid, [m.qid, m.wd_label, m.elb_title, m.classes, m.VIAF, m.ISSN, (SRC[m.qid] || {}).elb_titles,
+const HAY = Object.fromEntries(M.map(m => [m.qid, [m.qid, m.wd_label, m.elb_title, m.classes, m.VIAF, m.ISSN, (SRC[m.qid] || {}).elb_titles, (SRC[m.qid] || {}).elb_issn,
   ...C.filter(c => c.qid === m.qid).flatMap(c => [c.cand_qid, c.cand_label, c.cand_desc])].join(' ').toLowerCase()]));
 const nrec = m => m.records || +((SRC[m.qid] || {}).records || '').replace(/\D.*$/, '') || 0;   // sort key
 const recLink = id => link('https://literarybibliography.eu/pl/results/biblio/record/' + id, id);
@@ -429,7 +438,11 @@ const mcols = [
   {h: 'In ELB (source)', html: 1, v: m => { const s = SRC[m.qid];
     if (!s) return '<span class="meta">not retrieved</span>';
     return esc(s.elb_titles.split('|').join(' · ') || '(no title)') + `<br><span class="meta">${esc(s.records)} records` +
-      s.record_ids.split('|').filter(Boolean).slice(0, 3).map(id => ' · ' + recLink(id)).join('') + `<br>${esc(s.source)}</span>`; }},
+      (SMP[m.qid] ? '' : s.record_ids.split('|').filter(Boolean).slice(0, 3).map(id => ' · ' + recLink(id)).join('')) + `<br>${esc(s.source)}</span>` +
+      (s.bibliographies ? `<br><span class="meta">${esc(s.bibliographies.replace(/\|/g, ', '))}` +
+        (s.elb_issn ? '<br>ISSN in the records: ' + s.elb_issn.split('|').map(x => esc(x)).join(', ') : '') + (s.years ? '<br>years: ' + esc(s.years) : '') + '</span>' : '') +
+      (SMP[m.qid] ? `<details><summary>sample records</summary><ul class="samples">${SMP[m.qid].map(r =>
+        `<li>${link(r.url, r.record_id)} ${esc(r.title)}${r.author ? ' / ' + esc(r.author) : ''} <span class="meta">${esc(r.bibliography)}, ${esc(r.year)}${r.part ? ', ' + esc(r.part) : ''}</span></li>`).join('')}</ul></details>` : ''); }},
   ...(M.some(m => m.title_checked) ? [{h: 'Title in ELB', v: m => m.elb_title}] : []),   // else it equals the Wikidata label
   {h: 'Linked to (Wikidata)', html: 1, v: m => link(wd(m.qid), m.qid) + ' ' + esc(m.wd_label) + '<br><span class="meta">' + esc(m.classes) + '</span>'},
   {h: 'Is a', v: m => m.kind},
@@ -440,7 +453,7 @@ const mcols = [
   ...(HASCAND ? [{h: 'Candidate', html: 1, v: m => C.filter(c => c.qid === m.qid).map(c => link(wd(c.cand_qid), c.cand_qid) + ' ' +
     esc(c.cand_label) + '<br><span class="meta">' + (c.cand_desc.startsWith(PLW)
       ? 'Polish Wikipedia: ' + link('https://pl.wikipedia.org/wiki/' + encodeURIComponent(c.cand_desc.slice(PLW.length).replace(/ /g, '_')), c.cand_desc.slice(PLW.length))
-      : esc(c.cand_desc)) + '</span>').join('<br>') + (nc[m.qid] > 1 ? `<br><span class="meta">${nc[m.qid]} candidates: choose one</span>` : '')}] : []),
+      : esc(c.cand_desc)) + (c.by_issn ? `<br>same ISSN as the ELB records (${esc(c.by_issn)})` : '') + '</span>').join('<br>') + (nc[m.qid] > 1 ? `<br><span class="meta">${nc[m.qid]} candidates: choose one</span>` : '')}] : []),
   {h: 'ELB card', html: 1, v: m => link('https://literarybibliography.eu/en/wiki/record/' + m.qid, 'open')},
 ];
 // ---- review mode: only when the page is served by backend/app.py (relative api/ paths)
@@ -466,10 +479,13 @@ function renderMagazines() {
     $('m-review').innerHTML = `Review: ${fmt(n)} of ${fmt(bad.length)} wrong links decided. ` + (MODE === 'api'
       ? 'Decisions are stored by the backend. Export: <a href="api/export/link_fixes.csv">link_fixes.csv</a> · <a href="api/export/quickstatements.txt">quickstatements.txt</a>'
       : 'Decisions are stored in this browser only. Export: ' + Object.keys(EXPORTS).map(k => `<a href="#" data-export="${k}">${k}</a>`).join(' · ') +
-        ' (<code>decisions.csv</code> can be merged into the backend: <code>python backend/app.py import-decisions decisions.csv</code>)') +
+        '. Import: <a href="#" data-import>decisions.csv</a> (merged with the decisions in this browser; the latest decision per magazine counts)' +
+        ' <span id="m-import-msg"></span> (<code>decisions.csv</code> can be merged into the backend: <code>python backend/app.py import-decisions decisions.csv</code>)') +
       '. QuickStatements is a draft; nothing is sent to Wikidata.';
     $('m-review').querySelectorAll('[data-export]').forEach(a => a.onclick = e => { e.preventDefault();
       download(a.dataset.export, EXPORTS[a.dataset.export](), a.dataset.export.endsWith('.csv') ? 'text/csv' : 'text/plain'); });
+    const imp = $('m-review').querySelector('[data-import]');
+    if (imp) imp.onclick = e => { e.preventDefault(); $('m-import').click(); };
   }
 }
 $('m-f-kind').onchange = $('m-f-name').oninput = $('m-f-dec').onchange = $('m-f-cand').onchange = $('m-f-scope').onchange = renderMagazines;
@@ -522,6 +538,44 @@ function validate(d) {        // same rules as backend/app.py validate()
   return o;
 }
 const isoNow = () => new Date().toISOString().slice(0, 19);
+function parseCsv(text) {     // RFC 4180: quoted fields, "" inside quotes, newlines inside quotes
+  const rows = [[]]; let f = '', q = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (q) { if (c === '"' && text[i + 1] === '"') { f += '"'; i++; } else if (c === '"') q = false; else f += c; }
+    else if (c === '"') q = true;
+    else if (c === ',') { rows.at(-1).push(f); f = ''; }
+    else if (c === '\n' || c === '\r') { if (c === '\r' && text[i + 1] === '\n') i++; rows.at(-1).push(f); f = ''; rows.push([]); }
+    else f += c;
+  }
+  rows.at(-1).push(f);
+  const [head, ...body] = rows.filter(r => r.some(Boolean));
+  return body.map(r => Object.fromEntries(head.map((h, i) => [h.trim(), r[i] ?? ''])));
+}
+// merge a decisions.csv (exported here or by another reviewer) into this browser's history
+function importDecisions(text) {
+  const h = localHistory(), key = d => [d.qid, d.action, d.new_qid, d.reviewer, d.created_at].join('|');
+  const seen = new Set(h.map(key)), known = new Set(M.map(m => m.qid));
+  let added = 0, same = 0; const bad = [];
+  parseCsv(text.replace(/^\uFEFF/, '')).forEach((r, i) => {
+    try {
+      if (!known.has(r.qid)) throw new Error('unknown magazine ' + r.qid);
+      const d = {qid: r.qid, ...validate(r), created_at: r.created_at || isoNow()};
+      if (seen.has(key(d))) { same++; return; }
+      seen.add(key(d)); h.push(d); added++;
+    } catch (e) { bad.push(`row ${i + 2}: ${e.message}`); }
+  });
+  h.sort((a, b) => a.created_at < b.created_at ? -1 : a.created_at > b.created_at ? 1 : 0);
+  localStorage.setItem(LS, JSON.stringify(h));
+  return {added, same, bad};
+}
+$('m-import').onchange = async e => {
+  const file = e.target.files[0]; e.target.value = '';
+  if (!file) return;
+  const r = importDecisions(await file.text());
+  await loadDecisions(); renderMagazines();
+  $('m-import-msg').textContent = `${file.name}: ${r.added} decisions added, ${r.same} already here` + (r.bad.length ? `, ${r.bad.length} rows skipped (${r.bad.slice(0, 3).join('; ')})` : '') + '.';
+};
 const store = {
   async load() {
     if (MODE === 'api') { for (const i of await api('issues')) DEC[i.qid] = i; return; }
@@ -598,9 +652,9 @@ function openForm(qid) {
       <label>Country<select name="country"><option value="">–</option>${Object.entries(QS.country).map(([q, a]) =>
         `<option value="${q}" ${q === country0 ? 'selected' : ''}>${esc(a)} (${q})</option>`).join('')}</select></label>
       <label>Founded<input type="text" name="inception" size="5" placeholder="year" pattern="[0-9]{4}" value="${esc(d.inception || '')}"></label></div>
-    <div class="row for-create"><label>ISSN<input type="text" name="issn" size="10" pattern="[0-9]{4}-[0-9]{3}[0-9X]" value="${esc(d.issn || '')}"></label>
+    <div class="row for-create"><label>ISSN<input type="text" name="issn" size="10" pattern="[0-9]{4}-[0-9]{3}[0-9X]" value="${esc(d.issn || elbIssn(qid))}"></label>
       <label>VIAF<input type="text" name="viaf" size="14" pattern="[0-9]+" value="${esc(d.viaf || '')}"></label>
-      <label>Source URL<input type="text" name="source_url" size="48" placeholder="https://… (reference, required)" value="${esc(d.source_url || '')}"></label></div>
+      <label>Source URL<input type="text" name="source_url" size="48" placeholder="https://… (reference, required)" value="${esc(d.source_url || ((SMP[qid] || [])[0] || {}).url || '')}"></label></div>
     <div class="for-create" data-dups></div>
     <label>Note<textarea name="note"></textarea></label>
     <div class="row"><label>Reviewer<input type="text" name="reviewer" size="16" required value="${esc(localStorage.getItem('reviewer') || '')}"></label>
