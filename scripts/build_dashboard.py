@@ -4,6 +4,7 @@ Usage: python scripts/build_dashboard.py [data]  ->  data/dashboard.html
 Reads data/persons/ and data/magazines/; a part without data is left out.
 data/magazines/wikidata_done*.csv (optional, scripts/wikidata_done.py): corrections already made in Wikidata;
 wikidata_done_notes.csv (optional): qid, notes_en, notes_pl, translations of the notes.
+data/places/places.json (optional, scripts/places_classified.py): classified places.
 data/labels/coverage.json (optional, scripts/label_coverage.py): labels and descriptions of all linked items.
 data/magazines/meta.json (optional): {"note": text shown above the magazine tiles, "elb_total": number of linked magazines in ELB}.
 """
@@ -84,6 +85,8 @@ def build(root):
                              **(json.loads((m / 'meta.json').read_text(encoding='utf-8')) if (m / 'meta.json').exists() else {})}
     lab = root / 'labels' / 'coverage.json'   # scripts/label_coverage.py
     data['labels'] = json.loads(lab.read_text(encoding='utf-8')) if lab.exists() else None
+    pl = root / 'places' / 'places.json'   # scripts/places_classified.py
+    data['places'] = json.loads(pl.read_text(encoding='utf-8')) if pl.exists() else None
     sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'backend'))
     import app   # QuickStatements constants, shared with the review form
     data['qs'] = {'lang_qid': app.LANG_QID, 'desc': app.DESC, 'country': app.COUNTRY}
