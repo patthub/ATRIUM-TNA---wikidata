@@ -72,6 +72,9 @@ a { color: var(--s1); }
 .seg { display: inline-flex; border: 1px solid var(--border); border-radius: 4px; overflow: hidden; font-size: 12.5px; }
 .seg button { font: inherit; color: var(--text-2); background: none; border: 0; padding: 3px 10px; cursor: pointer; }
 .seg button[aria-pressed=true] { background: var(--surface-2); color: var(--text); }
+.heat td.c { text-align: center; font-variant-numeric: tabular-nums; cursor: default; min-width: 70px; }
+.heat th, .heat td { border: 0; }
+.heat { border-collapse: separate; border-spacing: 2px; }
 .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 5px; vertical-align: -1px; }
 #tip { position: fixed; pointer-events: none; background: var(--text); color: var(--surface); padding: 5px 8px;
        border-radius: 4px; font-size: 12px; display: none; z-index: 10; white-space: pre; }
@@ -115,6 +118,7 @@ ul.samples { margin: 4px 0 0; padding-left: 16px; font-size: 12.5px; max-width: 
     <a href="#magazines" data-page="magazines" hidden>Magazines: overview</a>
     <a href="#review" data-page="review" hidden>Magazines: review</a>
     <a href="#done" data-page="done" hidden>Magazines: Wikidata edits</a>
+    <a href="#labels" data-page="labels" hidden>All entities: labels</a>
   </nav>
   <div id="sb-review" hidden>
     <h3>Review</h3>
@@ -309,6 +313,45 @@ ul.samples { margin: 4px 0 0; padding-left: 16px; font-size: 12.5px; max-width: 
   <tr><td>QS file</td><td>QuickStatements batch the item was created in (1, 2).</td></tr>
   <tr><td>Note</td><td>Note from the decision file, in the language chosen above the table (original: Spanish).</td></tr>
 </table>
+</section>
+
+<section id="labels" class="page" hidden>
+<h2 class="part">All entities: labels and descriptions</h2>
+<p>All Wikidata items linked in ELB (persons, corporate bodies, places, magazines, events), with their labels and
+  descriptions in Polish, English, Czech, Finnish and Spanish and the language-independent label (<code>mul</code>).
+  Source: <code>elb_todas_secciones.csv</code>, aggregated by <code>scripts/label_coverage.py</code>. An item linked in
+  several sections counts in each.</p>
+<div class="tiles" id="l-tiles"></div>
+
+<h2>Missing labels and descriptions by section and language</h2>
+<p>Share of items without a label or description in the language. &ldquo;No label, no mul&rdquo;: the item has neither a
+  label in the language nor a <code>mul</code> label, so readers of that language see no name at all.</p>
+<div class="seg" id="l-heat-m" role="group" aria-label="Measure"></div>
+<div id="l-heat" style="margin-top:8px"></div>
+
+<h2>Items with a label, by language</h2>
+<div class="chart" id="l-present"></div>
+
+<h2>One label for all languages</h2>
+<p>Items without a <code>mul</code> label whose labels are identical in every language that has one, and which lack a
+  label in at least one language. For names of persons and places, one <code>mul</code> label would fill the missing
+  languages; names of corporate bodies and magazines need a check (translated names). List:
+  <code>data/labels/mul_candidates.csv</code>.</p>
+<div class="chart" id="l-mul"></div>
+
+<h2>Items linked in several sections</h2>
+<p>The same item linked in ELB as, for example, a person and a place. Some are correct (a city as publisher); many are
+  wrong links of the kind found for magazines (Paris linked as a person). Hover a bar for examples.</p>
+<div class="chart" id="l-combos"></div>
+
+<h2>Which labels are missing together</h2>
+<p>Most frequent combinations of languages without a label (redirects excluded).</p>
+<div class="chart" id="l-patterns"></div>
+
+<h2>Lists</h2>
+<p>Redirects: ELB stores a QID that now redirects to another item; ELB should store the target. Without any label: no
+  label in the six languages; includes deleted items.</p>
+<div class="filters"><a href="#" data-l-export="redirects">elb_redirects.csv</a><a href="#" data-l-export="no_label">elb_items_without_label.csv</a></div>
 </section>
 
 </main>
@@ -840,6 +883,52 @@ $('m-history').innerHTML = table(H, hcols.map(c => ({h: c, n: c !== 'run', v: r 
 if (DATA.persons) personsPart();
 if (DATA.magazines) magazinesPart();
 if (DATA.magazines?.done?.length) donePart();
+if (DATA.labels) labelsPart();
+
+function labelsPart() {
+document.querySelector('[data-page=labels]').hidden = false;
+const L = DATA.labels, LANGS = ['pl', 'en', 'cs', 'fi', 'es'], LNAME = {pl: 'Polish', en: 'English', cs: 'Czech', fi: 'Finnish', es: 'Spanish', mul: 'mul (all languages)'};
+const SECS = ['persons', 'corporates', 'places', 'magazines', 'events', 'all'];
+const SNAME = {persons: 'Persons', corporates: 'Corporate bodies', places: 'Places', magazines: 'Magazines', events: 'Events', all: 'All items'};
+const cell = (s, l) => L.cells.find(c => c.section === s && c.lang === l);
+const sz = s => cell(s, 'pl').items;
+const del = L.deleted.total || 0;
+$('l-tiles').innerHTML = [
+  [fmt(L.items), 'items linked in ELB'],
+  [pct(L.labels_present.pl, L.items), 'with a Polish label'],
+  [fmt(L.redirects.length), 'QIDs that redirect (ELB to update)'],
+  [fmt(del), 'deleted items'],
+  [fmt(L.no_label.length), 'without any label (incl. deleted)'],
+  [fmt(L.mul_candidates.all), 'could get one mul label'],
+].map(([v, l]) => `<div class="tile"><div class="v">${v}</div><div class="l">${esc(l)}</div></div>`).join('');
+
+// heatmap: sequential blue ramp (dataviz reference palette, steps 100-700)
+const RAMP = ['#cce3fd', '#b6d5f8', '#9dc8f7', '#84b9f3', '#6aabf1', '#519ced', '#338ced', '#257de0', '#2370cd', '#1b64be', '#1757ac', '#0f4a96', '#0e3d7e'];
+const MEAS = [['no_label', 'no label'], ['no_label_no_mul', 'no label, no mul'], ['no_description', 'no description'], ['neither', 'neither label nor description']];
+let meas = 'no_label';
+$('l-heat-m').innerHTML = MEAS.map(([k, n]) => `<button type="button" data-m="${k}" aria-pressed="${k === meas}">${esc(n)}</button>`).join('');
+$('l-heat-m').onclick = e => { const b = e.target.closest('[data-m]'); if (!b) return; meas = b.dataset.m;
+  $('l-heat-m').querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', x === b)); heat(); };
+function heat() {
+  $('l-heat').innerHTML = '<table class="heat"><tr><th></th><th class="n">items</th>' + LANGS.map(l => `<th class="c">${LNAME[l]}</th>`).join('') + '</tr>' +
+    SECS.map(s => `<tr><td class="lbl">${SNAME[s]}</td><td class="n">${fmt(sz(s))}</td>` + LANGS.map(l => {
+      const c = cell(s, l), f = c[meas] / c.items, i = Math.min(RAMP.length - 1, Math.floor(f * RAMP.length));
+      return `<td class="c" style="background:${RAMP[i]};color:${i > 5 ? '#fff' : '#191919'}" data-tip="${esc(`${SNAME[s]}, ${LNAME[l]}: ${fmt(c[meas])} of ${fmt(c.items)} items, ${MEAS.find(m => m[0] === meas)[1]}`)}">${(100 * f).toFixed(0)}%</td>`;
+    }).join('') + '</tr>').join('') + '</table>';
+  $('l-heat').querySelectorAll('[data-tip]').forEach(td => hover(td, td.dataset.tip));
+}
+heat();
+hbars($('l-present'), [...LANGS, 'mul'].map(l => ({label: LNAME[l], n: L.labels_present[l], values: [100 * L.labels_present[l] / L.items]})).sort((a, b) => b.n - a.n),
+  ['items with a label'], {max: 100, unit: '%', fmtV: (v, r) => `${v.toFixed(1)}% (${fmt(r.n)})`});
+hbars($('l-mul'), SECS.filter(s => s !== 'all').map(s => ({label: SNAME[s], values: [L.mul_candidates[s]]})), ['items'],
+  {fmtV: (v, r) => `${fmt(v)} of ${fmt(sz(SECS.find(s => SNAME[s] === r.label)))}`});
+const combos = L.combos.slice(0, 15);
+hbars($('l-combos'), combos.map(c => ({label: c.sections, values: [c.items]})), ['items']);
+$('l-combos').querySelectorAll('rect').forEach((r, i) => hover(r, `${combos[i].sections}: ${fmt(combos[i].items)} items\n${combos[i].examples.join('\n')}`));
+hbars($('l-patterns'), L.missing_patterns.filter(p => p.missing !== '(none)').map(p => ({label: 'missing: ' + p.missing.split(' ').join(', '), values: [p.items]})), ['items']);
+document.querySelectorAll('[data-l-export]').forEach(a => a.onclick = e => { e.preventDefault(); const k = a.dataset.lExport;
+  download(a.textContent, toCsv(k === 'redirects' ? ['qid', 'sections', 'label', 'target'] : ['qid', 'sections', 'label'], L[k]), 'text/csv'); });
+}
 
 function donePart() {
 document.querySelector('[data-page=done]').hidden = false;
