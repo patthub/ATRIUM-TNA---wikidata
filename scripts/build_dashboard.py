@@ -88,6 +88,8 @@ def build(root):
     data['labels'] = json.loads(lab.read_text(encoding='utf-8')) if lab.exists() else None
     pl = root / 'places' / 'places.json'   # scripts/places_classified.py
     data['places'] = json.loads(pl.read_text(encoding='utf-8')) if pl.exists() else None
+    # country borders for the places map: Natural Earth 1:110m (public domain), flat [lon, lat, lon, lat, ...] rings
+    data['borders'] = json.loads((Path(__file__).resolve().parents[1] / 'dashboard' / 'borders_ne110m.json').read_text())['rings'] if data['places'] else None
     cl = root / 'classified'   # scripts/classified.py
     data['classified'] = {k: json.loads((cl / f'{k}.json').read_text(encoding='utf-8')) for k in ('corporates', 'events') if (cl / f'{k}.json').exists()}
     sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'backend'))

@@ -370,7 +370,7 @@ ul.samples { margin: 4px 0 0; padding-left: 16px; font-size: 12.5px; max-width: 
 <div class="tiles" id="p-tiles"></div>
 
 <h2>Map</h2>
-<p>Each point is a place at its ELB coordinate. Localities in grey; other classes in colour. Hover a point for the item;
+<p>Each point is a place at its ELB coordinate; country borders from Natural Earth (1:110m). Localities in grey; other classes in colour. Hover a point for the item;
   click it to show the place in the review table (or open Wikidata). Legend entries hide a class.</p>
 <div class="filters"><div class="seg" id="p-region" role="group" aria-label="Region"></div></div>
 <div id="p-legend"></div>
@@ -1027,6 +1027,11 @@ function draw() {
   const step = x1 - x0 > 100 ? 30 : x1 - x0 > 30 ? 10 : 2;
   for (let lon = Math.ceil(x0 / step) * step; lon <= x1; lon += step) { const [x] = proj(0, lon); ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, H); ctx.stroke(); ctx.fillText(lon + '°', x + 3, H - 4); }
   for (let lat = Math.ceil(y0 / step) * step; lat <= y1; lat += step) { const [, y] = proj(lat, 0); ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke(); ctx.fillText(lat + '°', 3, y - 3); }
+  if (DATA.borders) {   // country borders (Natural Earth 1:110m) under the points
+    ctx.save(); ctx.strokeStyle = css.getPropertyValue('--text-2').trim(); ctx.globalAlpha = .55; ctx.lineWidth = .8; ctx.beginPath();
+    for (const r of DATA.borders) { for (let i = 0; i < r.length; i += 2) { const [x, y] = proj(r[i + 1], r[i]); i ? ctx.lineTo(x, y) : ctx.moveTo(x, y); } ctx.closePath(); }
+    ctx.stroke(); ctx.restore();
+  }
   shown = [];
   const surf = css.getPropertyValue('--surface').trim();
   [0, 1, 2, 3, 4].forEach(c => {   // localities first, other classes on top
