@@ -122,6 +122,8 @@ ul.samples { margin: 4px 0 0; padding-left: 16px; font-size: 12.5px; max-width: 
     <a href="#done" data-page="done" hidden>Magazines: Wikidata edits</a>
     <a href="#labels" data-page="labels" hidden>All entities: labels</a>
     <a href="#places" data-page="places" hidden>Places: classification</a>
+    <a href="#corporates" data-page="corporates" hidden>Corporate bodies: classification</a>
+    <a href="#events" data-page="events" hidden>Events: classification</a>
   </nav>
   <div id="sb-review" hidden>
     <h3>Review</h3>
@@ -357,6 +359,8 @@ ul.samples { margin: 4px 0 0; padding-left: 16px; font-size: 12.5px; max-width: 
 <div class="filters"><a href="#" data-l-export="redirects">elb_redirects.csv</a><a href="#" data-l-export="no_label">elb_items_without_label.csv</a></div>
 </section>
 
+<section id="corporates" class="page" hidden></section>
+<section id="events" class="page" hidden></section>
 <section id="places" class="page" hidden>
 <h2 class="part">Places: classification</h2>
 <p>Places linked in ELB, classified by what the linked Wikidata item is: a locality or administrative unit, a country or
@@ -929,6 +933,65 @@ if (DATA.magazines) magazinesPart();
 if (DATA.magazines?.done?.length) donePart();
 if (DATA.labels) labelsPart();
 if (DATA.places) placesPart();
+
+for (const k of Object.keys(DATA.classified || {})) classifiedPart(k);
+
+function classifiedPart(key) {
+const C = DATA.classified[key], CL = C.classes, wd = q => 'https://www.wikidata.org/wiki/' + q;
+const NAME = {corporates: ['Corporate bodies', 'corporate bodies', 'entidades_clasificadas.csv', 'an organization or institution'],
+              events: ['Events', 'events', 'eventos_clasificados.csv', 'an event, award or competition']}[key];
+const COL = CL.length === 4 ? ['var(--text-2)', 'var(--s1)', 'var(--s2)', 'var(--s4)'] : ['var(--text-2)', 'var(--s2)', 'var(--s4)'];
+const LANGS = ['pl', 'en', 'cs', 'fi', 'es'], LNAME = {pl: 'Polish', en: 'English', cs: 'Czech', fi: 'Finnish', es: 'Spanish'};
+const id = s => key + '-' + s, sec = $(key);
+document.querySelector(`[data-page=${key}]`).hidden = false;
+sec.innerHTML = `<h2 class="part">${NAME[0]}: classification</h2>
+<p>${NAME[0]} linked in ELB, classified by what the linked Wikidata item is: ${esc(NAME[3])} as expected, or something else
+  (a place, a building, a person), or a technical problem (redirect, no class, disambiguation page).
+  Source: <code>${NAME[2]}</code>, read by <code>scripts/classified.py</code>. ${fmt(C.both)} items are linked in ELB both as a corporate body and as an event.</p>
+<div class="tiles" id="${id('tiles')}"></div>
+<h2>Classes</h2><div class="chart" id="${id('classes')}"></div>
+<h2>What the item is, when it is not ${esc(NAME[3])}</h2><div class="chart" id="${id('details')}"></div>
+<h2>Most frequent classes (P31) of these items</h2><p>Classes of the items in the review table; one item can have several.</p><div class="chart" id="${id('types')}"></div>
+<h2>Missing labels and descriptions</h2><p>Share of the ${NAME[1]} without a label or a description in each language.</p><div class="chart" id="${id('missing')}"></div>
+<h2 id="${id('review-h')}">${NAME[0]} to review</h2>
+<p>All items not classified as ${esc(NAME[3])}.</p>
+<div class="filters">
+  <input id="${id('f-q')}" type="search" placeholder="Search: item, QID, class" aria-label="Search ${NAME[1]}">
+  <label>Class <select id="${id('f-cls')}"><option value="">all</option></select></label>
+  <a href="#" id="${id('export')}">elb_${key}_to_review.csv</a>
+  <span class="meta" id="${id('f-count')}"></span>
+</div>
+<div class="scroll"><table id="${id('table')}"></table></div>`;
+$(id('tiles')).innerHTML = [[fmt(C.items), NAME[1] + ' linked in ELB'], ...CL.map(c => [fmt(C.counts[c]), c])]
+  .map(([v, l]) => `<div class="tile"><div class="v">${v}</div><div class="l">${esc(l)}</div></div>`).join('');
+hbars($(id('classes')), CL.map(c => ({label: c, values: [C.counts[c]]})), [NAME[1]], {fmtV: v => `${fmt(v)} (${pct(v, C.items)})`});
+$(id('classes')).querySelectorAll('rect').forEach((r, i) => r.setAttribute('fill', COL[i]));
+hbars($(id('details')), C.details.map(x => ({label: x.detail, values: [x.items]})), [NAME[1]]);
+$(id('details')).querySelectorAll('rect').forEach((r, i) => r.setAttribute('fill', COL[CL.indexOf(C.details[i].cls)]));
+hbars($(id('types')), C.types.map(x => ({label: x.type, values: [x.items]})), ['items']);
+hbars($(id('missing')), LANGS.map(l => ({label: LNAME[l], values: [100 * C.missing[l].label / C.items, 100 * C.missing[l].description / C.items]})),
+  ['no label', 'no description'], {grouped: true, max: 100, fmtV: v => v.toFixed(1) + ' %'});
+CL.slice(1).forEach(c => $(id('f-cls')).insertAdjacentHTML('beforeend', `<option>${esc(c)}</option>`));
+const cols = [
+  {h: 'Linked item', html: 1, v: r => `${link(wd(r.qid), r.qid)} ${esc(r.label)}`},
+  {h: 'Class', html: 1, v: r => `${esc(r.cls)}${r.detail ? '<br><span class="meta">' + esc(r.detail) + '</span>' : ''}`},
+  {h: 'Wikidata classes (P31)', v: r => r.types},
+  {h: 'Redirect', html: 1, v: r => r.redirect === 'BORRADO' ? 'deleted' : r.redirect ? link(wd(r.redirect), r.redirect) : ''},
+  {h: 'Also linked as', v: r => r.both ? (key === 'events' ? 'corporate body' : 'event') : ''},
+];
+C.review.forEach(r => r.hay = [r.qid, r.label, r.cls, r.detail, r.types].join(' ').toLowerCase());
+function render() {
+  const q = $(id('f-q')).value.trim().toLowerCase(), c = $(id('f-cls')).value;
+  const rows = C.review.filter(r => (!c || r.cls === c) && (!q || q.split(/\s+/).every(w => r.hay.includes(w))));
+  $(id('f-count')).textContent = `${fmt(rows.length)} of ${fmt(C.review.length)}`;
+  $(id('table')).innerHTML = '<tr>' + cols.map(x => `<th>${esc(x.h)}</th>`).join('') + '</tr>' +
+    rows.map(r => '<tr>' + cols.map(x => `<td>${x.html ? x.v(r) : esc(x.v(r))}</td>`).join('') + '</tr>').join('');
+}
+$(id('f-q')).oninput = $(id('f-cls')).onchange = render;
+render();
+$(id('export')).onclick = e => { e.preventDefault();
+  download(`elb_${key}_to_review.csv`, toCsv(['qid', 'label', 'cls', 'detail', 'types', 'redirect'], C.review), 'text/csv'); };
+}
 
 function placesPart() {
 document.querySelector('[data-page=places]').hidden = false;
