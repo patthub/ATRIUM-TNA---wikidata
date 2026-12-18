@@ -9,7 +9,7 @@
   color-scheme: light;
   --surface: #ffffff; --surface-2: #f6f6f6; --border: #e2e2e2;
   --text: #191919; --text-2: #666666;
-  --s1: #257de0; --s2: #f47230; --s3: #00b894;
+  --s1: #257de0; --s2: #f47230; --s3: #00b894; --s4: #f2a600;
   --grid: #ececec;
   font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif;
 }
@@ -18,7 +18,7 @@
     color-scheme: dark;
     --surface: #191919; --surface-2: #222222; --border: #333333;
     --text: #efefef; --text-2: #9c9c9c;
-    --s1: #338ced; --s2: #e76624; --s3: #00a888;
+    --s1: #338ced; --s2: #e76624; --s3: #00a888; --s4: #d28e05;
     --grid: #2c2c2c;
   }
 }
@@ -72,6 +72,8 @@ a { color: var(--s1); }
 .seg { display: inline-flex; border: 1px solid var(--border); border-radius: 4px; overflow: hidden; font-size: 12.5px; }
 .seg button { font: inherit; color: var(--text-2); background: none; border: 0; padding: 3px 10px; cursor: pointer; }
 .seg button[aria-pressed=true] { background: var(--surface-2); color: var(--text); }
+#p-map { position: relative; border: 1px solid var(--border); border-radius: 4px; }
+#p-map canvas { display: block; width: 100%; cursor: crosshair; }
 .heat td.c { text-align: center; font-variant-numeric: tabular-nums; cursor: default; min-width: 70px; }
 .heat th, .heat td { border: 0; }
 .heat { border-collapse: separate; border-spacing: 2px; }
@@ -119,6 +121,7 @@ ul.samples { margin: 4px 0 0; padding-left: 16px; font-size: 12.5px; max-width: 
     <a href="#review" data-page="review" hidden>Magazines: review</a>
     <a href="#done" data-page="done" hidden>Magazines: Wikidata edits</a>
     <a href="#labels" data-page="labels" hidden>All entities: labels</a>
+    <a href="#places" data-page="places" hidden>Places: classification</a>
   </nav>
   <div id="sb-review" hidden>
     <h3>Review</h3>
@@ -354,6 +357,47 @@ ul.samples { margin: 4px 0 0; padding-left: 16px; font-size: 12.5px; max-width: 
 <div class="filters"><a href="#" data-l-export="redirects">elb_redirects.csv</a><a href="#" data-l-export="no_label">elb_items_without_label.csv</a></div>
 </section>
 
+<section id="places" class="page" hidden>
+<h2 class="part">Places: classification</h2>
+<p>Places linked in ELB, classified by what the linked Wikidata item is: a locality or administrative unit, a country or
+  region, a landform, something that is not a place as such (a station, a castle, a street), or a technical problem
+  (redirect, duplicate page). Source: <code>lugares_clasificados.csv</code>, read by <code>scripts/places_classified.py</code>.
+  Review notes: written in Spanish; English and Polish translations by Claude.</p>
+<div class="tiles" id="p-tiles"></div>
+
+<h2>Map</h2>
+<p>Each point is a place at its ELB coordinate. Localities in grey; other classes in colour. Hover a point for the item;
+  click it to show the place in the review table (or open Wikidata). Legend entries hide a class.</p>
+<div class="filters"><div class="seg" id="p-region" role="group" aria-label="Region"></div></div>
+<div id="p-legend"></div>
+<div id="p-map"><canvas id="p-canvas"></canvas></div>
+
+<h2>Classes</h2>
+<div class="chart" id="p-classes"></div>
+<h2>Not a place as such, and technical problems</h2>
+<p>What the linked item is when it is not a locality, region or landform.</p>
+<div class="chart" id="p-details"></div>
+<h2>Countries (P17)</h2>
+<p>The 15 most frequent countries of the linked items, by class.</p>
+<div class="chart" id="p-countries"></div>
+<h2>ELB coordinate vs. Wikidata coordinate</h2>
+<p>Distance between the coordinate stored in ELB and the coordinate of the linked item.</p>
+<div class="chart" id="p-dist"></div>
+
+<h2 id="p-review-h">Places to review</h2>
+<p>Unusual links, technical problems, places with a proposed QID or a review note, and places whose ELB coordinate is at
+  least <span id="p-far"></span> km from Wikidata.</p>
+<div class="filters">
+  <input id="p-f-q" type="search" placeholder="Search: place, QID, type, note" aria-label="Search places">
+  <label>Class <select id="p-f-cls"><option value="">all</option></select></label>
+  <label>Proposed QID <select id="p-f-prop"><option value="">all</option><option value="1">with</option><option value="0">without</option></select></label>
+  <label>Note <select id="p-f-lang"><option value="note_en">English</option><option value="note_pl">Polski</option><option value="note">Español (original)</option></select></label>
+  <a href="#" id="p-export">elb_place_link_fixes.csv</a>
+  <span class="meta" id="p-f-count"></span>
+</div>
+<div class="scroll"><table id="p-table"></table></div>
+</section>
+
 </main>
 </div>
 <div id="tip"></div>
@@ -408,7 +452,7 @@ function legend(container, names) {
 }
 
 // Horizontal bars. rows: [{label, values: [..]}], series names; stacked if several values; max: axis maximum.
-function hbars(container, rows, series, {max, unit = '', grouped = false, fmtV = v => fmt(v)} = {}) {
+function hbars(container, rows, series, {max, unit = '', grouped = false, fmtV = v => fmt(v), colors = SERIES} = {}) {
   const W = 1000, LW = 210, RW = 70, BH = 18, GAP = 8, nS = series.length;
   const rowH = grouped ? nS * (BH + 2) + GAP : BH + GAP;
   const H = rows.length * rowH + 24;
@@ -432,7 +476,7 @@ function hbars(container, rows, series, {max, unit = '', grouped = false, fmtV =
     r.values.forEach((v, j) => {
       const y = grouped ? y0 + j * (BH + 2) : y0;
       const x0 = grouped ? x(0) : x(acc), w = Math.max(0, x(grouped ? v : acc + v) - x0 - (grouped ? 0 : 2));
-      const rect = el('rect', {x: x0, y, width: Math.max(w, v > 0 ? 1 : 0), height: BH, rx: 3, fill: SERIES[j]}, svg);
+      const rect = el('rect', {x: x0, y, width: Math.max(w, v > 0 ? 1 : 0), height: BH, rx: 3, fill: colors[j]}, svg);
       hover(rect, `${r.label}${nS > 1 ? ' · ' + series[j] : ''}\n${fmtV(v, r, j)}`);
       if (grouped && v > 0) el('text', {x: x0 + w + 6, y: y + BH / 2 + 4}, svg).textContent = fmtV(v, r, j);
       acc += v;
@@ -884,6 +928,100 @@ if (DATA.persons) personsPart();
 if (DATA.magazines) magazinesPart();
 if (DATA.magazines?.done?.length) donePart();
 if (DATA.labels) labelsPart();
+if (DATA.places) placesPart();
+
+function placesPart() {
+document.querySelector('[data-page=places]').hidden = false;
+const P = DATA.places, CL = P.classes, wd = q => 'https://www.wikidata.org/wiki/' + q;
+const COL = ['var(--text-2)', 'var(--s1)', 'var(--s3)', 'var(--s2)', 'var(--s4)'];
+const SHORT = ['locality', 'country or region', 'landform', 'not a place as such', 'technical problem'];
+$('p-tiles').innerHTML = [[fmt(P.items), 'places linked in ELB'], ...CL.map((c, i) => [fmt(P.counts[c]), SHORT[i]]),
+  [fmt(P.review.filter(r => r.proposed).length), 'with a proposed QID']]
+  .map(([v, l]) => `<div class="tile"><div class="v">${v}</div><div class="l">${esc(l)}</div></div>`).join('');
+
+// map: equirectangular, scaled by cos(latitude) at the centre of the view; canvas for 9,000 points
+const REG = {Europe: [-12, 34, 42, 71], World: [-170, -58, 180, 80], 'Central Europe': [11, 47, 25, 55.5], Iberia: [-10, 35.5, 4.5, 44.5], Finland: [19, 59.5, 32, 70.5]};
+let reg = 'Europe'; const HID = new Set();
+$('p-region').innerHTML = Object.keys(REG).map(k => `<button type="button" data-r="${k}" aria-pressed="${k === reg}">${k}</button>`).join('');
+$('p-region').onclick = e => { const b = e.target.closest('[data-r]'); if (!b) return; reg = b.dataset.r;
+  $('p-region').querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', x === b)); draw(); };
+const lg = document.createElement('div'); lg.className = 'legend';
+lg.innerHTML = CL.map((c, i) => `<button type="button" aria-pressed="true" data-c="${i}"><i style="background:${COL[i]}"></i>${esc(SHORT[i])} (${fmt(P.counts[c])})</button>`).join('');
+lg.onclick = e => { const b = e.target.closest('[data-c]'); if (!b) return; const i = +b.dataset.c;
+  HID.has(i) ? HID.delete(i) : HID.add(i); b.setAttribute('aria-pressed', !HID.has(i)); draw(); };
+$('p-legend').appendChild(lg);
+const cv = $('p-canvas'), ctx = cv.getContext('2d');
+let proj = null, shown = [];
+function draw() {
+  const [x0, y0, x1, y1] = REG[reg], k = Math.cos((y0 + y1) / 2 * Math.PI / 180), W = cv.clientWidth || 1000;
+  const H = Math.round(Math.min(640, W * (y1 - y0) / ((x1 - x0) * k))), dpr = window.devicePixelRatio || 1;
+  cv.width = W * dpr; cv.height = H * dpr; cv.style.height = H + 'px'; ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const sx = W / ((x1 - x0) * k), sy = H / (y1 - y0);
+  proj = (lat, lon) => [(lon - x0) * k * sx, (y1 - lat) * sy];
+  const css = getComputedStyle(document.body), col = i => css.getPropertyValue(COL[i].slice(4, -1)).trim();
+  ctx.clearRect(0, 0, W, H);
+  ctx.strokeStyle = css.getPropertyValue('--grid').trim(); ctx.lineWidth = 1; ctx.fillStyle = css.getPropertyValue('--text-2').trim(); ctx.font = '11px system-ui';
+  const step = x1 - x0 > 100 ? 30 : x1 - x0 > 30 ? 10 : 2;
+  for (let lon = Math.ceil(x0 / step) * step; lon <= x1; lon += step) { const [x] = proj(0, lon); ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, H); ctx.stroke(); ctx.fillText(lon + '°', x + 3, H - 4); }
+  for (let lat = Math.ceil(y0 / step) * step; lat <= y1; lat += step) { const [, y] = proj(lat, 0); ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke(); ctx.fillText(lat + '°', 3, y - 3); }
+  shown = [];
+  const surf = css.getPropertyValue('--surface').trim();
+  [0, 1, 2, 3, 4].forEach(c => {   // localities first, other classes on top
+    if (HID.has(c)) return;
+    ctx.fillStyle = col(c); ctx.globalAlpha = c ? 1 : .45;
+    P.points.forEach(p => { if (p[2] !== c) return; const [x, y] = proj(p[3], p[4]); if (x < -4 || y < -4 || x > W + 4 || y > H + 4) return;
+      shown.push([x, y, p]); ctx.beginPath(); ctx.arc(x, y, c ? 3.5 : 1.8, 0, 7);
+      if (c) { ctx.strokeStyle = surf; ctx.lineWidth = 1.5; ctx.stroke(); } ctx.fill(); });
+  });
+  ctx.globalAlpha = 1;
+}
+const REV = Object.fromEntries(P.review.map(r => [r.qid, r]));
+const near = e => { const b = cv.getBoundingClientRect(), mx = e.clientX - b.left, my = e.clientY - b.top; let best = null, bd = 64;
+  for (const s of shown) { const d = (s[0] - mx) ** 2 + (s[1] - my) ** 2; if (d <= bd) { bd = d; best = s[2]; } } return best; };
+cv.onmousemove = e => { const p = near(e); if (!p) { tip.style.display = 'none'; return; } const r = REV[p[0]];
+  tip.textContent = `${p[1] || p[0]} (${p[0]})\n${CL[p[2]]}` + (r ? `${r.detail ? ' · ' + r.detail : ''}${r.types ? '\n' + r.types : ''}${r.proposed ? '\nproposed: ' + r.proposed : ''}${r.note_en ? '\n' + r.note_en : ''}` : '');
+  tip.style.display = 'block'; tip.style.left = (e.clientX + 12) + 'px'; tip.style.top = (e.clientY + 12) + 'px'; };
+cv.onmouseleave = () => tip.style.display = 'none';
+cv.onclick = e => { const p = near(e); if (!p) return;
+  if (REV[p[0]]) { $('p-f-q').value = p[0]; render(); $('p-review-h').scrollIntoView({behavior: 'smooth'}); } else window.open(wd(p[0]), '_blank', 'noopener'); };
+draw(); window.addEventListener('resize', draw);
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change', draw);
+
+hbars($('p-classes'), CL.map((c, i) => ({label: SHORT[i], values: [P.counts[c]]})), ['places'], {fmtV: v => `${fmt(v)} (${pct(v, P.items)})`});
+$('p-classes').querySelectorAll('rect').forEach((r, i) => r.setAttribute('fill', COL[i]));
+const det = P.details.filter(x => CL.indexOf(x.cls) >= 3);
+hbars($('p-details'), det.map(x => ({label: x.detail, values: [x.items]})), ['places'], {colors: [COL[3]]});
+$('p-details').querySelectorAll('rect').forEach((r, i) => r.setAttribute('fill', COL[CL.indexOf(det[i].cls)]));
+const cl = document.createElement('div'); cl.className = 'legend';
+cl.innerHTML = CL.map((c, i) => `<span><i style="background:${COL[i]}"></i>${esc(SHORT[i])}</span>`).join('');
+$('p-countries').appendChild(cl);
+hbars($('p-countries'), P.countries.slice(0, 15).map(c => ({label: c.label, values: CL.map(k => c[k])})), SHORT.map(x => x), {colors: COL});
+$('p-countries').querySelectorAll('.legend')[1]?.remove();
+hbars($('p-dist'), Object.entries(P.distance).map(([k, v]) => ({label: k === '0' ? 'same coordinate' : k + ' km', values: [v]})), ['places']);
+
+$('p-far').textContent = P.far_km;
+CL.forEach(c => $('p-f-cls').insertAdjacentHTML('beforeend', `<option>${esc(c)}</option>`));
+const cols = [
+  {h: 'Place (linked item)', html: 1, v: r => `${link(wd(r.qid), r.qid)} ${esc(r.label)}<br><span class="meta">${esc(r.types)}</span>`},
+  {h: 'Class', html: 1, v: r => `${esc(r.cls)}${r.detail ? '<br><span class="meta">' + esc(r.detail) + '</span>' : ''}`},
+  {h: 'Country', v: r => r.country},
+  {h: 'Distance (km)', n: 1, v: r => r.dist ? r.dist.toLocaleString('en') : ''},
+  {h: 'Proposed QID', html: 1, v: r => r.proposed ? link(wd(r.proposed), r.proposed) : (r.redirect ? 'redirect: ' + link(wd(r.redirect), r.redirect) : '')},
+  {h: 'Note', v: r => r[$('p-f-lang').value] || r.note},
+];
+P.review.forEach(r => r.hay = Object.values(r).join(' ').toLowerCase());
+function render() {
+  const q = $('p-f-q').value.trim().toLowerCase(), c = $('p-f-cls').value, pr = $('p-f-prop').value;
+  const rows = P.review.filter(r => (!c || r.cls === c) && (!pr || String(+!!r.proposed) === pr) && (!q || q.split(/\s+/).every(w => r.hay.includes(w))));
+  $('p-f-count').textContent = `${fmt(rows.length)} of ${fmt(P.review.length)}`;
+  $('p-table').innerHTML = '<tr>' + cols.map(x => `<th class="${x.n ? 'n' : ''}">${esc(x.h)}</th>`).join('') + '</tr>' +
+    rows.map(r => '<tr>' + cols.map(x => `<td class="${x.n ? 'n' : ''}">${x.html ? x.v(r) : esc(x.v(r))}</td>`).join('') + '</tr>').join('');
+}
+$('p-f-q').oninput = $('p-f-cls').onchange = $('p-f-prop').onchange = $('p-f-lang').onchange = render;
+render();
+$('p-export').onclick = e => { e.preventDefault();
+  download('elb_place_link_fixes.csv', toCsv(['qid', 'label', 'cls', 'detail', 'proposed', 'note_en'], P.review.filter(r => r.proposed)), 'text/csv'); };
+}
 
 function labelsPart() {
 document.querySelector('[data-page=labels]').hidden = false;
