@@ -23,10 +23,32 @@
   }
 }
 body { margin: 0; background: var(--surface); color: var(--text); }
-main { max-width: 1100px; margin: 0 auto; padding: 24px 20px 60px; }
+.app { display: grid; grid-template-columns: 236px minmax(0, 1fr); min-height: 100vh; }
+aside { position: sticky; top: 0; height: 100vh; overflow: auto; box-sizing: border-box; padding: 20px 16px;
+        background: var(--surface-2); border-right: 1px solid var(--border); font-size: 13px; }
+aside .title { font-weight: 600; font-size: 15px; margin: 0 0 16px; }
+aside nav { display: grid; gap: 2px; margin-bottom: 22px; }
+aside nav a { color: var(--text); text-decoration: none; padding: 5px 8px; border-radius: 4px; }
+aside nav a:hover { background: var(--border); }
+aside nav a[aria-current=page] { background: var(--s1); color: #fff; }
+aside h3 { font-size: 12.5px; color: var(--text-2); font-weight: 500; margin: 18px 0 6px; }
+aside .group { display: grid; gap: 4px; }
+aside .group a { overflow-wrap: anywhere; }
+aside label { display: grid; gap: 3px; color: var(--text-2); }
+aside p, aside .meta { font-size: 12.5px; margin: 4px 0; }
+main { max-width: 1100px; padding: 24px 28px 60px; }
+body.fill main { max-width: none; height: 100vh; box-sizing: border-box; padding: 16px 20px; }
+#review { flex-direction: column; height: 100%; }
+#review:not([hidden]) { display: flex; }
+#review .scroll { flex: 1; min-height: 0; max-height: none; }
+#review h2.part { margin-top: 0; }
+@media (max-width: 800px) {
+  .app { grid-template-columns: minmax(0, 1fr); }
+  aside { position: static; height: auto; border-right: 0; border-bottom: 1px solid var(--border); }
+  body.fill main { height: auto; } #review .scroll { max-height: 70vh; }
+}
 h1 { font-size: 22px; margin: 0 0 4px; }
-h2.part { font-size: 20px; margin: 48px 0 4px; border-top: 2px solid var(--text); }
-nav a { margin-right: 14px; }
+h2.part { font-size: 20px; margin: 0 0 4px; padding-top: 0; border-top: 0; }
 h2 { font-size: 17px; margin: 36px 0 6px; padding-top: 12px; border-top: 1px solid var(--border); }
 p, .meta { color: var(--text-2); margin: 4px 0 12px; max-width: 80ch; }
 code { font-size: 12.5px; }
@@ -41,6 +63,15 @@ a { color: var(--s1); }
 .chart text.lbl { fill: var(--text); }
 .chart .grid { stroke: var(--grid); }
 .legend { display: flex; gap: 16px; flex-wrap: wrap; font-size: 12.5px; color: var(--text-2); margin: 4px 0 6px; }
+.chart .rib { fill: var(--text-2); opacity: .22; cursor: pointer; }
+.chart .rib:hover, .chart .rib.on { opacity: .55; }
+.chart .hit { cursor: pointer; }
+.chart .dim { opacity: .15; }
+.legend button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
+.legend button[aria-pressed=false] { opacity: .4; text-decoration: line-through; }
+.seg { display: inline-flex; border: 1px solid var(--border); border-radius: 4px; overflow: hidden; font-size: 12.5px; }
+.seg button { font: inherit; color: var(--text-2); background: none; border: 0; padding: 3px 10px; cursor: pointer; }
+.seg button[aria-pressed=true] { background: var(--surface-2); color: var(--text); }
 .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 5px; vertical-align: -1px; }
 #tip { position: fixed; pointer-events: none; background: var(--text); color: var(--surface); padding: 5px 8px;
        border-radius: 4px; font-size: 12px; display: none; z-index: 10; white-space: pre; }
@@ -51,7 +82,6 @@ th, td { text-align: left; padding: 4px 8px; border-bottom: 1px solid var(--bord
 th { color: var(--text-2); font-weight: 500; }
 td.n, th.n { text-align: right; font-variant-numeric: tabular-nums; }
 .filters { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin: 8px 0; }
-#m-filters { position: sticky; top: 0; z-index: 2; background: var(--bg, var(--surface)); padding: 6px 0; }
 #m-f-name { width: 340px; font-size: 14px; padding: 4px 8px; }
 select, input { font: inherit; padding: 4px 6px; background: var(--surface); color: var(--text);
                 border: 1px solid var(--border); border-radius: 4px; }
@@ -77,11 +107,31 @@ ul.samples { margin: 4px 0 0; padding-left: 16px; font-size: 12.5px; max-width: 
 </style>
 </head>
 <body>
+<div class="app">
+<aside>
+  <p class="title">ELB entities in Wikidata</p>
+  <nav id="sb-nav" aria-label="Pages">
+    <a href="#persons" data-page="persons" hidden>Persons</a>
+    <a href="#magazines" data-page="magazines" hidden>Magazines: overview</a>
+    <a href="#review" data-page="review" hidden>Magazines: review</a>
+    <a href="#done" data-page="done" hidden>Magazines: Wikidata edits</a>
+  </nav>
+  <div id="sb-review" hidden>
+    <h3>Review</h3>
+    <p id="sb-progress"></p>
+    <label>Reviewer <input id="sb-reviewer" type="text" autocomplete="name"></label>
+    <p class="meta" id="sb-store"></p>
+    <h3>Export</h3>
+    <div class="group" id="sb-export"></div>
+    <h3 id="sb-import-h">Import</h3>
+    <div class="group" id="sb-import"><a href="#" data-import>decisions.csv</a>
+      <span class="meta">merged with the decisions in this browser; the latest decision per magazine counts</span>
+      <span class="meta" id="m-import-msg"></span></div>
+  </div>
+</aside>
 <main>
-<h1>ELB entities in Wikidata</h1>
-<nav><a href="#persons">Persons</a><a href="#magazines">Magazines</a></nav>
 
-<section id="persons" hidden>
+<section id="persons" class="page" hidden>
 <h2 class="part">Persons</h2>
 <div class="meta" id="meta"></div>
 
@@ -136,7 +186,7 @@ ul.samples { margin: 4px 0 0; padding-left: 16px; font-size: 12.5px; max-width: 
   and <code>scripts/build_dashboard.py</code>.</p>
 </section>
 
-<section id="magazines" hidden>
+<section id="magazines" class="page" hidden>
 <h2 class="part">Magazines</h2>
 <div class="meta" id="m-meta"></div>
 <p>Magazines linked to Wikidata in ELB (<code>/en/results/magazines</code>). A link is wrong when the linked item is not a
@@ -154,7 +204,7 @@ ul.samples { margin: 4px 0 0; padding-left: 16px; font-size: 12.5px; max-width: 
 <p>Class of the linked Wikidata item (P31). Bars: number of magazines.</p>
 <div class="chart" id="m-kind"></div>
 
-<h2>Wrong links</h2>
+<h2 id="m-columns">Review table: columns</h2>
 <p>Sorted by number of ELB records where known (column In ELB), then by kind of linked item and label. Candidate: periodical with the
   same title, from Polish Wikipedia (<code>Kategoria:Czasopisma w języku polskim</code>, matched on the English or Polish label
   of the linked item) or from the Wikidata title search of notebook 06; to be confirmed by a reviewer.
@@ -168,21 +218,9 @@ ul.samples { margin: 4px 0 0; padding-left: 16px; font-size: 12.5px; max-width: 
   their years and sample records (title, author, year, part of the magazine).
   Candidate &ldquo;same ISSN as the ELB records&rdquo;: the Wikidata item that has the ISSN found in the ELB records (P236 or ISSN-L).
   &ldquo;Not retrieved&rdquo;: none of these sources has the magazine. Review: decisions (relink, create, keep) are stored by <code>backend/app.py</code> when
-  the page is served by it, otherwise in this browser. Several reviewers: each exports <code>decisions.csv</code>, the others import it;
-  imported decisions are added to the history and the latest decision per magazine counts.</p>
-<div class="filters" id="m-filters">
-  <input id="m-f-name" type="search" placeholder="Search: title, QID, class, VIAF, ISSN, candidate" aria-label="Search magazines">
-  <label>Show <select id="m-f-scope"><option value="bad">wrong links</option><option value="all">all magazines</option></select></label>
-  <label>Linked item <select id="m-f-kind"><option value="">all</option></select></label>
-  <label>Candidate <select id="m-f-cand"><option value="">all</option><option value="1">with candidate</option>
-    <option value="0">without candidate</option></select></label>
-  <label id="m-f-dec-l" hidden>Decision <select id="m-f-dec"><option value="">all</option><option value="none">undecided</option>
-    <option>relink</option><option>create</option><option>keep</option></select></label>
-  <span class="meta" id="m-f-count"></span>
-</div>
-<p id="m-review" class="meta" hidden></p>
-<input type="file" id="m-import" accept=".csv,text/csv" hidden>
-<div class="scroll"><table id="m-table"></table></div>
+  the page is served by it, otherwise in this browser. Several reviewers: each exports <code>decisions.csv</code> (menu, Review),
+  the others import it; imported decisions are added to the history and the latest decision per magazine counts.
+  QuickStatements is a draft; nothing is sent to Wikidata.</p>
 
 <h2>Run history</h2>
 <div id="m-history"></div>
@@ -201,7 +239,80 @@ ul.samples { margin: 4px 0 0; padding-left: 16px; font-size: 12.5px; max-width: 
   <tr><td>redirect</td><td>QID redirects to another item; ELB should store the target QID.</td></tr>
 </table>
 </section>
+
+<section id="review" class="page" hidden>
+<h2 class="part">Magazines: review</h2>
+<p class="meta">Wrong links, sorted by number of ELB records. Column descriptions: <a href="#m-columns">Magazines: overview</a>.</p>
+<div class="filters" id="m-filters">
+  <input id="m-f-name" type="search" placeholder="Search: title, QID, class, VIAF, ISSN, candidate" aria-label="Search magazines">
+  <label>Show <select id="m-f-scope"><option value="bad">wrong links</option><option value="all">all magazines</option></select></label>
+  <label>Linked item <select id="m-f-kind"><option value="">all</option></select></label>
+  <label>Candidate <select id="m-f-cand"><option value="">all</option><option value="1">with candidate</option>
+    <option value="0">without candidate</option></select></label>
+  <label id="m-f-dec-l" hidden>Decision <select id="m-f-dec"><option value="">all</option><option value="none">undecided</option>
+    <option>relink</option><option>create</option><option>keep</option></select></label>
+  <span class="meta" id="m-f-count"></span>
+</div>
+<input type="file" id="m-import" accept=".csv,text/csv" hidden>
+<div class="scroll"><table id="m-table"></table></div>
+</section>
+
+<section id="done" class="page" hidden>
+<h2 class="part">Magazines: Wikidata edits</h2>
+<p>Wrongly linked ELB magazines corrected in Wikidata outside this dashboard: a new item created for the magazine, or an
+  existing item found. Source: decision file with the QIDs used (<code>revistas_decisiones_con_Q.csv</code>), read by
+  <code>scripts/wikidata_done.py</code>. Columns &ldquo;Item in Wikidata&rdquo;: the target item as it is in Wikidata at
+  build time (label, class, ISSN, inception; one SPARQL request). ELB still links the old QID until the ELB team applies
+  <code>elb_link_fixes_done.csv</code>. Notes: written in Spanish in the decision file; English and Polish translations
+  by Claude (<code>wikidata_done_notes.csv</code>).</p>
+<div class="meta" id="d-meta"></div>
+<div class="tiles" id="d-tiles"></div>
+
+<h2>What ELB linked instead of the magazine</h2>
+<p>Left: class of the wrongly linked item. Right: what was done in Wikidata. Width: number of magazines or of ELB records.
+  Hover a band for examples; click it to show these magazines in the table.</p>
+<div class="seg" id="d-flow-m" role="group" aria-label="Measure"><button aria-pressed="true" data-m="n">magazines</button><button aria-pressed="false" data-m="records">ELB records</button></div>
+<div class="chart" id="d-flow"></div>
+
+<h2>Corrected magazines over time</h2>
+<p>One line per magazine, from the first to the last year in ELB (years from the decision file, otherwise from the first
+  20 ELB records). Colour: bibliography of the ELB records. Click a line to show the magazine in the table; click a
+  bibliography in the legend to hide it.</p>
+<div class="chart" id="d-time"></div>
+
+<h2>ELB records per corrected magazine</h2>
+<p>Area: number of ELB records whose magazine link is corrected. Colour: bibliography. Click a box to show the magazine in the table.</p>
+<div class="chart" id="d-tree"></div>
+
+<h2>Corrected magazines</h2>
+<div class="filters">
+  <input id="d-f-q" type="search" placeholder="Search: title, QID, ISSN, note" aria-label="Search corrected magazines">
+  <label>Action <select id="d-f-action"><option value="">all</option></select></label>
+  <label>ISSN <select id="d-f-issn"><option value="">all</option><option>same</option><option>differs</option>
+    <option>not in Wikidata</option><option>no ELB ISSN</option></select></label>
+  <label>Note <select id="d-f-lang"><option value="notes_en">English</option><option value="notes_pl">Polski</option>
+    <option value="notes">Español (original)</option></select></label>
+  <a href="#" id="d-export">elb_link_fixes_done.csv</a>
+  <span class="meta" id="d-f-count"></span>
+</div>
+<div class="scroll"><table id="d-table"></table></div>
+<h2>Columns</h2>
+<table>
+  <tr><th>Column</th><th>Content</th></tr>
+  <tr><td>Magazine in ELB</td><td>Title as catalogued in the ELB records, years and number of ELB records.</td></tr>
+  <tr><td>Was linked to</td><td>The wrongly linked item (QID and its label).</td></tr>
+  <tr><td>Action</td><td>relink to new item: item created in Wikidata; relink to existing item: an item that already existed;
+    split: the records belong to two magazines, each gets its own item; no item: nothing created (reason in the note).</td></tr>
+  <tr><td>Item in Wikidata</td><td>The target item(s) now: label, class (P31), ISSN (P236), inception (P571).</td></tr>
+  <tr><td>ISSN</td><td>ISSN of the ELB records compared with the ISSN of the target item: same, differs, not in Wikidata, no ELB ISSN.</td></tr>
+  <tr><td>Confidence</td><td>verified in ISSN catalogue; high; ELB data only (no external source); partial.</td></tr>
+  <tr><td>QS file</td><td>QuickStatements batch the item was created in (1, 2).</td></tr>
+  <tr><td>Note</td><td>Note from the decision file, in the language chosen above the table (original: Spanish).</td></tr>
+</table>
+</section>
+
 </main>
+</div>
 <div id="tip"></div>
 
 <script>
@@ -217,6 +328,13 @@ const pct = (a, b) => b ? (100 * a / b).toFixed(1) + '%' : '–';
 const fmt = n => n.toLocaleString('en');
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]));
 const $ = id => document.getElementById(id);
+const csvCell = v => /[",\n]/.test(String(v ?? '')) ? '"' + String(v).replace(/"/g, '""') + '"' : String(v ?? '');
+const toCsv = (cols, rows) => [cols.join(','), ...rows.map(r => cols.map(c => csvCell(r[c])).join(','))].join('\n') + '\n';
+function download(name, text, type) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([text], {type}));
+  a.download = name; a.click(); URL.revokeObjectURL(a.href);
+}
 const NS = 'http://www.w3.org/2000/svg';
 function el(tag, attrs, parent) {
   const e = document.createElementNS(NS, tag);
@@ -283,7 +401,7 @@ function hbars(container, rows, series, {max, unit = '', grouped = false, fmtV =
 const link = (url, text) => text ? `<a href="${esc(url)}" target="_blank" rel="noopener">${esc(text)}</a>` : '';
 
 function personsPart() {
-$('persons').hidden = false;
+document.querySelector('[data-page=persons]').hidden = false;
 const P = DATA.persons.persons, N = P.length;
 // ---- header and tiles
 const run = DATA.persons.history.length ? DATA.persons.history[DATA.persons.history.length - 1] : {};
@@ -374,7 +492,7 @@ renderPersons();
 }
 
 function magazinesPart() {
-$('magazines').hidden = false;
+document.querySelectorAll('[data-page=magazines], [data-page=review]').forEach(a => a.hidden = false);
 const M = DATA.magazines.magazines, C = DATA.magazines.candidates, H = DATA.magazines.history;
 const TOTAL = DATA.magazines.elb_total || M.length;
 const kind = m => {
@@ -476,16 +594,7 @@ function renderMagazines() {
     rows.map(r => `<tr data-qid="${esc(r.qid)}">` + cols.map(c => `<td class="${c.n ? 'n' : ''}">${c.html ? c.v(r) : esc(c.v(r))}</td>`).join('') + '</tr>').join('');
   if (REVIEW) {
     const n = bad.filter(m => (DEC[m.qid] || {}).action).length;
-    $('m-review').innerHTML = `Review: ${fmt(n)} of ${fmt(bad.length)} wrong links decided. ` + (MODE === 'api'
-      ? 'Decisions are stored by the backend. Export: <a href="api/export/link_fixes.csv">link_fixes.csv</a> · <a href="api/export/quickstatements.txt">quickstatements.txt</a>'
-      : 'Decisions are stored in this browser only. Export: ' + Object.keys(EXPORTS).map(k => `<a href="#" data-export="${k}">${k}</a>`).join(' · ') +
-        '. Import: <a href="#" data-import>decisions.csv</a> (merged with the decisions in this browser; the latest decision per magazine counts)' +
-        ' <span id="m-import-msg"></span> (<code>decisions.csv</code> can be merged into the backend: <code>python backend/app.py import-decisions decisions.csv</code>)') +
-      '. QuickStatements is a draft; nothing is sent to Wikidata.';
-    $('m-review').querySelectorAll('[data-export]').forEach(a => a.onclick = e => { e.preventDefault();
-      download(a.dataset.export, EXPORTS[a.dataset.export](), a.dataset.export.endsWith('.csv') ? 'text/csv' : 'text/plain'); });
-    const imp = $('m-review').querySelector('[data-import]');
-    if (imp) imp.onclick = e => { e.preventDefault(); $('m-import').click(); };
+    $('sb-progress').textContent = `${fmt(n)} of ${fmt(bad.length)} wrong links decided.`;
   }
 }
 $('m-f-kind').onchange = $('m-f-name').oninput = $('m-f-dec').onchange = $('m-f-cand').onchange = $('m-f-scope').onchange = renderMagazines;
@@ -612,13 +721,6 @@ const store = {
   },
 };
 // exports built in the browser (local mode); formats match backend/app.py
-const csvCell = v => /[",\n]/.test(String(v ?? '')) ? '"' + String(v).replace(/"/g, '""') + '"' : String(v ?? '');
-const toCsv = (cols, rows) => [cols.join(','), ...rows.map(r => cols.map(c => csvCell(r[c])).join(','))].join('\n') + '\n';
-function download(name, text, type) {
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(new Blob([text], {type}));
-  a.download = name; a.click(); URL.revokeObjectURL(a.href);
-}
 function current() { return Object.values(DEC).filter(d => d.action); }
 const EXPORTS = {
   'decisions.csv': () => toCsv(['qid', 'action', ...FIELDS, 'created_at'], localHistory()),
@@ -657,7 +759,7 @@ function openForm(qid) {
       <label>Source URL<input type="text" name="source_url" size="48" placeholder="https://… (reference, required)" value="${esc(d.source_url || ((SMP[qid] || [])[0] || {}).url || '')}"></label></div>
     <div class="for-create" data-dups></div>
     <label>Note<textarea name="note"></textarea></label>
-    <div class="row"><label>Reviewer<input type="text" name="reviewer" size="16" required value="${esc(localStorage.getItem('reviewer') || '')}"></label>
+    <div class="row">
       <button type="submit" class="primary">Save decision</button><button type="button" data-cancel>Cancel</button><span class="msg"></span></div>
     ${d.action ? '<p class="meta">Saving adds a new decision; earlier decisions stay in the history.</p>' : ''}
   </form></td>`;
@@ -681,7 +783,8 @@ function openForm(qid) {
   };
   f.onsubmit = async e => {
     e.preventDefault();
-    const body = Object.fromEntries(new FormData(f));
+    const body = {...Object.fromEntries(new FormData(f)), reviewer: $('sb-reviewer').value.trim()};
+    if (!body.reviewer) { msg.className = 'msg err'; msg.textContent = 'enter the reviewer name in the menu (Review)'; $('sb-reviewer').focus(); return; }
     localStorage.setItem('reviewer', body.reviewer);
     msg.className = 'msg meta'; msg.textContent = 'saving…';
     try {
@@ -713,13 +816,211 @@ function openForm(qid) {
 }
 $('m-table').onclick = e => { const b = e.target.closest('[data-review]'); if (b) openForm(b.dataset.review); };
 fetch('api/stats').then(r => { if (r.ok && (r.headers.get('Content-Type') || '').includes('json')) MODE = 'api'; }).catch(() => {})
-  .then(loadDecisions).then(() => { REVIEW = true; $('m-f-dec-l').hidden = false; $('m-review').hidden = false; renderMagazines(); });
+  .then(loadDecisions).then(() => { REVIEW = true; $('m-f-dec-l').hidden = false; setupSidebar(); renderMagazines(); });
+function setupSidebar() {
+  $('sb-review').hidden = false;
+  $('sb-reviewer').value = localStorage.getItem('reviewer') || '';
+  $('sb-reviewer').onchange = () => localStorage.setItem('reviewer', $('sb-reviewer').value.trim());
+  if (MODE === 'api') {
+    $('sb-store').textContent = 'Decisions are stored by the backend.';
+    $('sb-export').innerHTML = ['link_fixes.csv', 'quickstatements.txt'].map(k => `<a href="api/export/${k}">${k}</a>`).join('');
+    $('sb-import-h').hidden = $('sb-import').hidden = true;
+    return;
+  }
+  $('sb-store').textContent = 'Decisions are stored in this browser only. Export decisions.csv to keep or share them.';
+  $('sb-export').innerHTML = Object.keys(EXPORTS).map(k => `<a href="#" data-export="${k}">${k}</a>`).join('');
+  $('sb-export').onclick = e => { const a = e.target.closest('[data-export]'); if (!a) return; e.preventDefault();
+    download(a.dataset.export, EXPORTS[a.dataset.export](), a.dataset.export.endsWith('.csv') ? 'text/csv' : 'text/plain'); };
+  $('sb-import').querySelector('[data-import]').onclick = e => { e.preventDefault(); $('m-import').click(); };
+}
 const hcols = ['run', 'input', 'magazines', 'wrong links', 'correct', 'records', 'records with wrong link', 'fix candidates'].filter(c => H.some(h => h[c] !== undefined && h[c] !== ''));
 $('m-history').innerHTML = table(H, hcols.map(c => ({h: c, n: c !== 'run', v: r => r[c] ?? ''})));
 }
 
 if (DATA.persons) personsPart();
 if (DATA.magazines) magazinesPart();
+if (DATA.magazines?.done?.length) donePart();
+
+function donePart() {
+document.querySelector('[data-page=done]').hidden = false;
+const D = DATA.magazines.done, IT = Object.fromEntries(DATA.magazines.done_items.map(i => [i.qid, i]));
+const wd = q => 'https://www.wikidata.org/wiki/' + q, num = r => +r.records || 0;
+const norm = s => s.toUpperCase().replace(/[^0-9X]/g, '');
+const targets = r => r.new_qids ? r.new_qids.split('|') : [];
+function issnState(r) {
+  const elb = (r.elb_issn.match(/\d{4}-\d{3}[\dXx]/g) || []).map(norm);
+  if (!elb.length) return 'no ELB ISSN';
+  const have = targets(r).flatMap(q => (IT[q]?.issn || '').split(';').map(norm).filter(Boolean));
+  if (!have.length) return 'not in Wikidata';
+  return elb.some(i => have.includes(i)) ? 'same' : 'differs';
+}
+D.forEach(r => { r.issn_state = issnState(r); r.hay = [r.qid, r.wd_label, r.elb_title, r.elb_issn, r.new_qids, r.notes, r.notes_en, r.notes_pl,
+  ...targets(r).map(q => IT[q]?.label || '')].join(' ').toLowerCase(); });
+// created items: targets of "relink to new item"; in a split, targets with a QID at least as high as the first created one
+// (QIDs are assigned in order; the existing item of a split is older)
+const qn = q => +q.slice(1), first = Math.min(...D.filter(r => r.action === 'relink to new item').flatMap(targets).map(qn));
+const created = new Set(D.filter(r => /new item|split/.test(r.action)).flatMap(targets).filter(q => qn(q) >= first));
+const by = a => D.filter(r => r.action === a);
+const linked = D.filter(r => targets(r).length);
+$('d-tiles').innerHTML = [
+  [fmt(D.length), 'wrongly linked magazines decided'],
+  [fmt(linked.length), 'with a correct item in Wikidata'],
+  [fmt(by('relink to new item').length + by('split').length), 'new items created (' + fmt(created.size) + ' items)'],
+  [fmt(by('relink to existing item').length), 'relinked to an existing item'],
+  [fmt(by('no item').length), 'no item created'],
+  [fmt(linked.reduce((a, r) => a + num(r), 0)), 'ELB records with a corrected link'],
+].map(([v, l]) => `<div class="tile"><div class="v">${v}</div><div class="l">${esc(l)}</div></div>`).join('');
+const gone = Object.values(IT).filter(i => i.exists !== 'yes').map(i => i.qid);
+$('d-meta').textContent = `${fmt(Object.keys(IT).length)} target items checked in Wikidata` + (gone.length ? `; not found: ${gone.join(', ')}` : '; all found');
+[...new Set(D.map(r => r.action))].forEach(a => $('d-f-action').insertAdjacentHTML('beforeend', `<option>${esc(a)}</option>`));
+const item = q => { const i = IT[q] || {};
+  return `${link(wd(q), q)} ${esc(i.label)}<br><span class="meta">${esc([i.classes, i.issn && 'ISSN ' + i.issn, i.inception && 'since ' + i.inception.slice(0, 4)].filter(Boolean).join(' · '))}</span>`; };
+const cols = [
+  {h: 'Magazine in ELB', html: 1, v: r => `${esc(r.elb_title)}<br><span class="meta">${esc(r.elb_years)}${r.elb_issn ? ' · ISSN ' + esc(r.elb_issn) : ''}</span>`},
+  {h: 'Records', n: 1, v: r => fmt(num(r))},
+  {h: 'Was linked to', html: 1, v: r => `${link(wd(r.qid), r.qid)} ${esc(r.wd_label)}`},
+  {h: 'Action', v: r => r.action},
+  {h: 'Item in Wikidata', html: 1, v: r => targets(r).map(item).join('<br>') + (targets(r).length > 1 ? `<br><span class="meta">${esc(r.new_qids_text)}</span>` : '')},
+  {h: 'ISSN', v: r => r.issn_state},
+  {h: 'Confidence', v: r => r.confidence},
+  {h: 'QS file', v: r => r.qs_file},
+  {h: 'Note', v: r => r[$('d-f-lang').value] || r.notes},
+];
+// ---- charts: colour = bibliography of the ELB records (dominant one in the first 20 records)
+const SRC = Object.fromEntries((DATA.magazines.elb_source || []).map(x => [x.qid, x]));
+const MAG = Object.fromEntries(DATA.magazines.magazines.map(m => [m.qid, m]));
+const BIB = [['Česká Literární Bibliografie', 'Czech (ČLB)'], ['Polska Bibliografia Literacka', 'Polish (PBL)'], ['Kansalliskirjasto', 'Finnish (Fennica)']];
+const BCOL = [...SERIES, 'var(--text-2)'], BNAME = [...BIB.map(b => b[1]), 'other or unknown'];
+D.forEach(r => {
+  const parts = (SRC[r.qid]?.bibliographies || '').split('|').map(x => [x.replace(/ \(.*$/, ''), +(x.match(/\((\d+)\)/) || [0, 0])[1]]);
+  const top = parts.sort((a, b) => b[1] - a[1])[0]?.[0];
+  r.bib = BIB.findIndex(b => b[0] === top); if (r.bib < 0) r.bib = 3;
+  const ys = (r.elb_years.match(/\b(1[5-9]\d\d|20[0-2]\d)\b/g) || (SRC[r.qid]?.years || '').match(/\b(1[5-9]\d\d|20[0-2]\d)\b/g) || []).map(Number);
+  r.y0 = ys.length ? Math.min(...ys) : null; r.y1 = ys.length ? Math.max(...ys) : null;
+  const v = MAG[r.qid]?.verdict || '';
+  r.kind = /human/.test(v) ? 'person' : /place/.test(v) ? 'place' : /organization/.test(v) ? 'organization' : /no class/.test(v) ? 'no class' : 'other';
+  r.outcome = {'relink to new item': 'new item created', 'split': 'split into two items', 'relink to existing item': 'existing item', 'no item': 'no item'}[r.action] || r.action;
+});
+let FOCUS = null, FOCUS_LABEL = '';
+function focus(qids, label) { FOCUS = qids ? new Set(qids) : null; FOCUS_LABEL = label || ''; render(); if (qids) $('d-table').scrollIntoView({block: 'start', behavior: 'smooth'}); }
+const HIDDEN = new Set();
+function bibLegend(container, redraw) {
+  const d = document.createElement('div'); d.className = 'legend';
+  d.innerHTML = BNAME.map((n, i) => D.some(r => r.bib === i) ? `<button type="button" aria-pressed="${!HIDDEN.has(i)}" data-b="${i}"><i style="background:${BCOL[i]}"></i>${esc(n)}</button>` : '').join('');
+  d.onclick = e => { const b = e.target.closest('[data-b]'); if (!b) return; const i = +b.dataset.b;
+    HIDDEN.has(i) ? HIDDEN.delete(i) : HIDDEN.add(i); redrawCharts(); };
+  container.appendChild(d);
+}
+
+function flow(measure) {
+  const box = $('d-flow'); box.innerHTML = '';
+  const W = 1000, NW = 12, LX = 200, RX = W - 230, GAP = 10, H = 330;
+  const val = r => measure === 'n' ? 1 : num(r);
+  const L = ['organization', 'place', 'person', 'other', 'no class'], R = ['new item created', 'split into two items', 'existing item', 'no item'];
+  const tot = D.reduce((a, r) => a + val(r), 0), k = (H - GAP * (L.length - 1)) / tot;
+  const node = (names, key) => { let y = 0; return Object.fromEntries(names.map(n => { const v = D.filter(r => r[key] === n).reduce((a, r) => a + val(r), 0);
+    const o = [n, {y, h: v * k, v, off: 0}]; y += v * k + (v ? GAP : 0); return o; })); };
+  const ln = node(L, 'kind'), rn = node(R, 'outcome');
+  const svg = el('svg', {viewBox: `0 0 ${W} ${H + 4}`, role: 'img', 'aria-label': 'Wrongly linked item class to action'}, box);
+  const f = measure === 'n' ? v => fmt(v) + (v === 1 ? ' magazine' : ' magazines') : v => fmt(v) + ' ELB records';
+  for (const a of L) for (const b of R) {
+    const rows = D.filter(r => r.kind === a && r.outcome === b); if (!rows.length) continue;
+    const v = rows.reduce((s, r) => s + val(r), 0), h = v * k, A = ln[a], B = rn[b];
+    const y0 = A.y + A.off, y1 = B.y + B.off; A.off += h; B.off += h;
+    const x0 = LX + NW, x1 = RX, m = (x0 + x1) / 2;
+    const path = el('path', {class: 'rib', d: `M${x0},${y0} C${m},${y0} ${m},${y1} ${x1},${y1} L${x1},${y1 + h} C${m},${y1 + h} ${m},${y0 + h} ${x0},${y0 + h} Z`}, svg);
+    const ex = rows.slice().sort((p, q) => num(q) - num(p)).slice(0, 3).map(r => `${r.elb_title} (was: ${r.wd_label})`).join('\n');
+    hover(path, `${a} → ${b}: ${f(v)}\n${ex}`);
+    path.onclick = () => focus(rows.map(r => r.qid), `${a} → ${b}`);
+  }
+  const side = (nodes, x, anchor, tx) => Object.entries(nodes).forEach(([n, o]) => { if (!o.v) return;
+    el('rect', {x, y: o.y, width: NW, height: Math.max(o.h, 1), rx: 2, fill: 'var(--text-2)'}, svg);
+    const t = el('text', {x: tx, y: o.y + o.h / 2 + 4, 'text-anchor': anchor, class: 'lbl'}, svg); t.textContent = n;
+    el('tspan', {dx: 6}, t).textContent = f(o.v).replace(/ .*/, ''); });
+  side(ln, LX, 'end', LX - 8); side(rn, RX, 'start', RX + NW + 8);
+}
+
+function timeline() {
+  const box = $('d-time'); box.innerHTML = ''; bibLegend(box);
+  const rows = D.filter(r => r.y0 && !HIDDEN.has(r.bib)).sort((a, b) => a.y0 - b.y0 || a.y1 - b.y1);
+  const lo = Math.floor(Math.min(...D.filter(r => r.y0).map(r => r.y0)) / 20) * 20, hi = 2030;
+  const W = 1000, LP = 10, RP = 150, RH = 5, H = rows.length * RH + 30;
+  const x = y => LP + (W - LP - RP) * (y - lo) / (hi - lo);
+  const svg = el('svg', {viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': 'Years of the corrected magazines in ELB'}, box);
+  for (let t = lo; t <= hi; t += 20) { el('line', {x1: x(t), x2: x(t), y1: 0, y2: H - 22, class: 'grid'}, svg);
+    el('text', {x: x(t), y: H - 6, 'text-anchor': 'middle'}, svg).textContent = t; }
+  const big = new Set(rows.slice().sort((a, b) => num(b) - num(a)).slice(0, 8).map(r => r.qid));
+  rows.forEach((r, i) => {
+    const y = i * RH + RH / 2, x0 = x(r.y0), x1 = Math.max(x(r.y1 + 1), x0 + 4);
+    el('line', {x1: x0, x2: x1, y1: y, y2: y, stroke: BCOL[r.bib], 'stroke-width': 3.5, 'stroke-linecap': 'round', class: FOCUS && !FOCUS.has(r.qid) ? 'dim' : ''}, svg);
+    const hit = el('rect', {x: x0 - 3, y: y - RH / 2, width: x1 - x0 + 6, height: RH, fill: 'transparent', class: 'hit'}, svg);
+    hover(hit, `${r.elb_title}, ${r.y0 === r.y1 ? r.y0 : r.y0 + '–' + r.y1}\n${fmt(num(r))} ELB records · ${BNAME[r.bib]}\nwas linked to: ${r.wd_label} (${r.kind})\n${r.outcome}${targets(r).length ? ': ' + targets(r).join(', ') : ''}`);
+    hit.onclick = () => focus([r.qid], r.elb_title);
+    if (big.has(r.qid)) el('text', {x: x1 + 6, y: y + 4, class: 'lbl'}, svg).textContent = r.elb_title;
+  });
+}
+
+function treemap() {
+  const box = $('d-tree'); box.innerHTML = ''; bibLegend(box);
+  const rows = linked.filter(r => num(r) > 0 && !HIDDEN.has(r.bib)).sort((a, b) => num(b) - num(a));
+  const W = 1000, H = 420, svg = el('svg', {viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': 'ELB records per corrected magazine'}, box);
+  const total = rows.reduce((a, r) => a + num(r), 0), scale = W * H / total;
+  // squarified treemap (Bruls et al.): fill rows along the shorter side while the worst aspect ratio improves
+  let rect = {x: 0, y: 0, w: W, h: H}, queue = rows.map(r => ({r, a: num(r) * scale})), row = [];
+  const worst = (row, side) => { const s = row.reduce((a, c) => a + c.a, 0); return Math.max(...row.map(c => Math.max(side * side * c.a / (s * s), s * s / (side * side * c.a)))); };
+  const lay = row => { const s = row.reduce((a, c) => a + c.a, 0);
+    if (rect.w >= rect.h) { const w = s / rect.h; let y = rect.y; row.forEach(c => { c.box = {x: rect.x, y, w, h: c.a / w}; y += c.a / w; }); rect = {x: rect.x + w, y: rect.y, w: rect.w - w, h: rect.h}; }
+    else { const h = s / rect.w; let x = rect.x; row.forEach(c => { c.box = {x, y: rect.y, w: c.a / h, h}; x += c.a / h; }); rect = {x: rect.x, y: rect.y + h, w: rect.w, h: rect.h - h}; } };
+  const cells = queue.slice();
+  while (queue.length) { const c = queue[0], side = Math.min(rect.w, rect.h);
+    if (!row.length || worst([...row, c], side) <= worst(row, side)) { row.push(queue.shift()); } else { lay(row); row = []; } }
+  if (row.length) lay(row);
+  cells.forEach(({r, box: b}) => {
+    const g = el('g', {class: 'hit' + (FOCUS && !FOCUS.has(r.qid) ? ' dim' : '')}, svg);
+    el('rect', {x: b.x + 1, y: b.y + 1, width: Math.max(b.w - 2, 0), height: Math.max(b.h - 2, 0), rx: 3, fill: BCOL[r.bib]}, g);
+    if (b.w > 70 && b.h > 34) {
+      const t = el('text', {x: b.x + 7, y: b.y + 17, fill: '#fff', style: 'fill:#fff;font-weight:600'}, g); t.textContent = r.elb_title.length * 7 > b.w - 10 ? r.elb_title.slice(0, Math.floor((b.w - 14) / 7)) + '…' : r.elb_title;
+      el('text', {x: b.x + 7, y: b.y + 31, style: 'fill:#fff;opacity:.85'}, g).textContent = fmt(num(r));
+    }
+    hover(g, `${r.elb_title}: ${fmt(num(r))} ELB records\n${BNAME[r.bib]} · ${r.outcome}\nwas linked to: ${r.wd_label}`);
+    g.onclick = () => focus([r.qid], r.elb_title);
+  });
+}
+let MEASURE = 'n';
+$('d-flow-m').onclick = e => { const b = e.target.closest('[data-m]'); if (!b) return; MEASURE = b.dataset.m;
+  $('d-flow-m').querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', x === b)); flow(MEASURE); };
+function redrawCharts() { flow(MEASURE); timeline(); treemap(); }
+function render() {
+  const q = $('d-f-q').value.trim().toLowerCase(), a = $('d-f-action').value, is = $('d-f-issn').value;
+  const rows = D.filter(r => (!a || r.action === a) && (!is || r.issn_state === is) && (!q || q.split(/\s+/).every(w => r.hay.includes(w))) &&
+      (!FOCUS || FOCUS.has(r.qid))).sort((x, y) => num(y) - num(x));
+  $('d-f-count').innerHTML = `${fmt(rows.length)} of ${fmt(D.length)}` + (FOCUS ? ` · chart selection: ${esc(FOCUS_LABEL)} <a href="#" id="d-clear">show all</a>` : '');
+  if (FOCUS) $('d-clear').onclick = e => { e.preventDefault(); focus(null); };
+  if (typeof redrawCharts === 'function' && $('d-time').childElementCount) { timeline(); treemap(); }
+  $('d-table').innerHTML = '<tr>' + cols.map(c => `<th class="${c.n ? 'n' : ''}">${esc(c.h)}</th>`).join('') + '</tr>' +
+    rows.map(r => '<tr>' + cols.map(c => `<td class="${c.n ? 'n' : ''}">${c.html ? c.v(r) : esc(c.v(r))}</td>`).join('') + '</tr>').join('');
+}
+$('d-f-q').oninput = $('d-f-action').onchange = $('d-f-issn').onchange = $('d-f-lang').onchange = render;
+render();
+redrawCharts();
+// for the ELB team: old QID -> new QID; a magazine split into two items needs a decision per record
+$('d-export').onclick = e => { e.preventDefault();
+  download('elb_link_fixes_done.csv', toCsv(['qid', 'elb_title', 'records', 'action', 'new_qid', 'note'],
+    linked.map(r => ({...r, new_qid: targets(r).length === 1 ? targets(r)[0] : '', note: targets(r).length > 1 ? 'per record: ' + r.new_qids_text : ''}))), 'text/csv'); };
+}
+// pages: one section at a time; #id of an element inside a page opens that page
+function route() {
+  const h = decodeURIComponent(location.hash.slice(1)), links = [...document.querySelectorAll('#sb-nav a:not([hidden])')];
+  const t = h && document.getElementById(h);
+  let page = t && t.closest('section.page');
+  if (!page || !links.some(a => a.dataset.page === page.id)) page = document.getElementById(links[0].dataset.page);
+  document.querySelectorAll('section.page').forEach(s => s.hidden = s !== page);
+  links.forEach(a => a.dataset.page === page.id ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
+  document.body.classList.toggle('fill', page.id === 'review');
+  if (t && t !== page) t.scrollIntoView(); else window.scrollTo(0, 0);
+}
+window.addEventListener('hashchange', route);
+route();
 </script>
 </body>
 </html>

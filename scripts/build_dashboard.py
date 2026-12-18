@@ -2,6 +2,8 @@
 
 Usage: python scripts/build_dashboard.py [data]  ->  data/dashboard.html
 Reads data/persons/ and data/magazines/; a part without data is left out.
+data/magazines/wikidata_done*.csv (optional, scripts/wikidata_done.py): corrections already made in Wikidata;
+wikidata_done_notes.csv (optional): qid, notes_en, notes_pl, translations of the notes.
 data/magazines/meta.json (optional): {"note": text shown above the magazine tiles, "elb_total": number of linked magazines in ELB}.
 """
 import json, sys
@@ -16,6 +18,9 @@ MAG_COLS = ['qid', 'elb_title', 'wd_label', 'classes', 'title_similarity', 'reco
 CAND_COLS = ['qid', 'cand_qid', 'cand_label', 'cand_desc', 'lang_match', 'title_similarity', 'by_issn']
 SRC_COLS = ['qid', 'elb_titles', 'records', 'record_ids', 'source', 'bibliographies', 'elb_issn', 'years']
 SAMPLE_COLS = ['qid', 'record_id', 'bibliography', 'title', 'author', 'year', 'part', 'url']
+DONE_COLS = ['qid', 'wd_label', 'elb_title', 'elb_issn', 'elb_years', 'records', 'action', 'new_qids', 'new_qids_text',
+             'confidence', 'qs_file', 'notes']
+DONE_ITEM_COLS = ['qid', 'label', 'description', 'classes', 'issn', 'inception', 'exists']
 
 
 def table(path, cols):
@@ -25,6 +30,15 @@ def table(path, cols):
 
 def records(df):
     return json.loads(df.to_json(orient='records'))
+
+
+def done(m):
+    """Corrections made in Wikidata; notes_en / notes_pl from wikidata_done_notes.csv (translations of the Spanish notes)."""
+    d = table(m / 'wikidata_done.csv', DONE_COLS)
+    n = m / 'wikidata_done_notes.csv'
+    if n.exists():
+        d = d.merge(table(n, ['qid', 'notes_en', 'notes_pl']), on='qid', how='left').fillna('')
+    return d
 
 
 def build(root):
@@ -63,6 +77,9 @@ def build(root):
                              'elb_source': records(table(src, SRC_COLS)) if src.exists() else [],
                              'samples': records(samples) if samples is not None else [],
                              'history': records(pd.read_csv(m / 'history.csv')),
+                             # corrections made in Wikidata outside the app (scripts/wikidata_done.py)
+                             'done': records(done(m)) if (m / 'wikidata_done.csv').exists() else [],
+                             'done_items': records(table(m / 'wikidata_done_items.csv', DONE_ITEM_COLS)) if (m / 'wikidata_done_items.csv').exists() else [],
                              **(json.loads((m / 'meta.json').read_text(encoding='utf-8')) if (m / 'meta.json').exists() else {})}
     sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'backend'))
     import app   # QuickStatements constants, shared with the review form
